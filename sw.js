@@ -1,11 +1,15 @@
 const legacyCache = 'lifequest-v1.0.0';
 const cachePrefix = `lifequest:${self.registration.scope}:`;
-const cacheName = `${cachePrefix}3`;
+const cacheName = `${cachePrefix}4`;
 const files = ['./', './index.html', './manifest.webmanifest', './icon-192.png', './icon-512.png'];
 const assetUrls = new Set(files.map(file => new URL(file, self.registration.scope).href));
 
 self.addEventListener('install', event => {
-  event.waitUntil(caches.open(cacheName).then(cache => cache.addAll(files)));
+  event.waitUntil((async () => {
+    const cache = await caches.open(cacheName);
+    await cache.addAll(files.map(file => new Request(new URL(file, self.registration.scope), { cache: 'reload' })));
+    await self.skipWaiting();
+  })());
 });
 
 self.addEventListener('activate', event => {
@@ -32,7 +36,7 @@ self.addEventListener('fetch', event => {
   event.respondWith((async () => {
     const cache = await caches.open(cacheName);
     try {
-      return await fetch(request);
+      return await fetch(request, { cache: 'no-cache' });
     } catch {
       return (await cache.match(url.href)) ?? Response.error();
     }

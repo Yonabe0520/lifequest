@@ -131,8 +131,9 @@ function weightGoalForm() {
   `);
 }
 
-function saveWeightProgress(progress) {
-  const next = { ...state, mainGoals: { ...state.mainGoals, weight: progress } };
+function saveWeightProgress(progress, weights = state.adventures.weights) {
+  const next = { ...state, mainGoals: { ...state.mainGoals, weight: progress },
+    adventures: { ...state.adventures, weights } };
   if (!save(next)) return false;
   state = next;
   render();
@@ -160,7 +161,7 @@ function recordWeight(form) {
     progress.next = null;
   }
   if (reached && current <= before.target) progress.cleared = end.day;
-  if (!saveWeightProgress(progress)) return;
+  if (!saveWeightProgress(progress, { ...state.adventures.weights, [end.day]: current })) return;
   if (reached || before.current === null) weightGoalForm();
   else {
     closeSheet();

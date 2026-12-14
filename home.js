@@ -9,7 +9,7 @@ const roomSymbols = [
 ];
 
 function homeCardHeading(goal, subtitle, theme, icon, action = 'adventure-open') {
-  return `<button class="home-card-heading ${theme}" type="button" data-action="${action}" data-goal="${E(goal.id)}"
+  return `<button class="home-card-heading ${theme}" type="button" data-action="${action}" data-goal="${E(goal.id)}" data-id="${E(goal.id)}"
     aria-label="${E(goal.name)}を開く">
     <span class="home-symbol">${I(icon)}</span>
     <span class="home-card-title"><strong>${E(goal.name)}</strong><small>${E(subtitle)}</small></span>
@@ -40,16 +40,15 @@ function homeNextAction(goal, stage, action = null) {
   </button>`;
 }
 
-function homeRooms(goal, current) {
-  return `<ul class="home-rooms" aria-label="部屋の攻略状況">${goal.stages.map(stage => {
-    const room = roomSymbols.find(([label]) => stage.name.startsWith(label));
-    const clear = stageCleared(state, goal, stage);
-    const status = clear ? 'clear' : stage.id === current?.id ? 'current' : '';
+function homeRoomMap(rooms) {
+  return `<ul class="home-rooms" aria-label="部屋の攻略状況">${rooms.map(({name, clear, active}) => {
+    const room = roomSymbols.find(([label]) => name.startsWith(label));
+    const status = clear ? 'clear' : active ? 'current' : '';
     const icon = room ? `<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor"
       stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${room[1]}</svg>` : I('home');
     return `<li class="${status}">
       <span class="home-room-icon">${icon}</span>
-      <span>${E(room?.[0] ?? stage.name)}</span>
+      <span>${E(room?.[0] ?? name)}</span>
       <small>${clear ? 'CLEAR' : status ? '攻略中' : '未攻略'}</small>
     </li>`;
   }).join('')}</ul>`;
@@ -63,7 +62,9 @@ function homeActionCard(goal) {
   return `<article class="home-card home-cleaning">
     ${homeCardHeading(goal, `攻略フェーズ · ${cleared} / ${goal.stages.length} ${label}`, 'home-mint', cleaning ? 'home' : 'quest')}
     ${homeProgress(cleared, goal.stages.length, label)}
-    ${cleaning && goal.stages.length ? homeRooms(goal, current) : ''}
+    ${cleaning && goal.stages.length ? homeRoomMap(goal.stages.map(stage => ({
+      name: stage.name, clear: stageCleared(state, goal, stage), active: stage.id === current?.id,
+    }))) : ''}
     ${homeNextAction(goal, current) || '<p class="home-empty">中目標とアクションを追加できます。</p>'}
   </article>`;
 }
@@ -73,6 +74,10 @@ function homeWeightMap(goal, active) {
     .filter(stage => stage.target !== null).map(stage => ({
       weight: stage.target, clear: stageCleared(state, goal, stage), next: stage.id === active?.id,
     }))];
+  return homeWeightTimeline(milestones);
+}
+
+function homeWeightTimeline(milestones) {
   const lastClear = milestones.reduce((last, item, index) => item.clear ? index : last, 0);
   const gap = 100 / milestones.length;
   return `<div class="home-map-scroll"><ol class="home-weight-map" aria-label="体重ステージマップ"
@@ -92,43 +97,56 @@ function homeGrowthRoutines(goal, day, displayed) {
     dayRoutines.find(item => item.rule === 'walking'),
   ].filter(Boolean);
   const items = [...new Set([...preferred, ...dayRoutines])].slice(0, 3);
-  if (!items.length) return '';
+  const tasks = items.map(item => {
+    const details = routineDetails(state, item, day);
+    displayed.add(details.occurrence);
+    const name = item.rule === 'walking' && item.name === 'ウォーキングをする'
+      ? `${goal.weight.walkMinutes}分間ウォーキングする`
+      : item.rule === 'scale' && item.name === '朝の体重を測定する' ? '体重を測定する' : item.name;
+    const action = item.rule === 'scale' ? 'adventure-weigh' : 'adventure-complete';
+    return {
+      name, action, id: item.id, goal: goal.id, done: details.done,
+      occurrence: details.occurrence, available: item.rule === 'scale' || routineReady(state, item, day),
+    };
+  });
+  return homeGrowthTasks(tasks);
+}
+
+function homeGrowthTasks(tasks) {
+  if (!tasks.length) return '';
   return `<div class="home-inset home-growth"><small>今日の成長クエスト</small>
-    ${items.map(item => {
-      const details = routineDetails(state, item, day);
-      displayed.add(details.occurrence);
-      const name = item.rule === 'walking' && item.name === 'ウォーキングをする'
-        ? `${goal.weight.walkMinutes}分間ウォーキングする`
-        : item.rule === 'scale' && item.name === '朝の体重を測定する' ? '体重を測定する' : item.name;
-      const action = item.rule === 'scale' ? 'adventure-weigh' : 'adventure-complete';
-      const available = item.rule === 'scale' || routineReady(state, item, day);
-      return details.done
-        ? `<div class="home-growth-task done"><span aria-label="達成済み">✓</span><span>${E(name)}</span></div>`
-        : `<button class="home-growth-task" type="button" data-action="${action}" data-goal="${E(goal.id)}"
-          data-id="${E(item.id)}" data-occurrence="${E(details.occurrence)}" ${!available ? 'disabled' : ''}
-          aria-label="${E(action === 'adventure-weigh' ? '体重を記録' : `達成 ${name}`)}"><span aria-hidden="true">○</span><span>${E(name)}</span></button>`;
-    }).join('')}
+    ${tasks.map(task => task.done
+      ? `<div class="home-growth-task done"><span aria-label="達成済み">✓</span><span>${E(task.name)}</span></div>`
+      : `<button class="home-growth-task" type="button" data-action="${task.action}" data-goal="${E(task.goal)}"
+        data-id="${E(task.id)}" data-occurrence="${E(task.occurrence)}" ${task.available === false ? 'disabled' : ''}
+        aria-label="${E(task.action === 'adventure-weigh' || task.action === 'review-goal' ? '体重を記録' : `達成 ${task.name}`)}"><span aria-hidden="true">○</span><span>${E(task.name)}</span></button>`).join('')}
+  </div>`;
+}
+
+function homeWeightValues({ average, latest = null, target, targetName, reached = false, prior = false }) {
+  const value = average.value ?? latest;
+  const comparison = prior ? latest : average.value;
+  const rest = target != null && comparison !== null && !reached ? Math.max(0, comparison - target) : null;
+  return `<div class="home-weight-values">
+    <div><small>${average.value !== null ? '現在の平均体重' : '最新の体重'}</small>
+      ${value === null ? '<p class="home-weight-empty">未記録</p>'
+        : `<p class="home-weight-number">${value.toFixed(1)} <small>kg</small></p>`}
+      ${average.value === null ? `<small>平均まで ${average.days} / 7 日分の記録</small>` : ''}
+    </div>
+    <div><small>${reached ? '達成した目標' : '次の中目標'}</small>
+      <p class="home-weight-target gold">${target != null ? `${target.toFixed(1)} kg` : E(targetName || '未設定')}</p>
+      ${rest === null ? '' : `<small>あと ${rest.toFixed(1)} kg${prior && average.value !== null ? '（最新値から）' : ''}</small>`}
+    </div>
   </div>`;
 }
 
 function homeWeightCard(goal, day, displayed) {
   const current = currentAdventureStage(state, goal);
   const average = weightAverage(state.adventures.weights, day);
-  const rest = current?.target != null && average.value !== null
-    ? Math.max(0, average.value - current.target) : null;
   const stage = current ? ` · Stage ${goal.stages.indexOf(current) + 1}` : '';
   return `<article class="home-card home-weight">
     ${homeCardHeading(goal, `成長フェーズ${stage}`, 'home-pink', 'heart')}
-    <div class="home-weight-values">
-      <div><small>現在の平均体重</small>
-        ${average.value === null ? `<p class="home-weight-empty">記録 ${average.days} / 7 日</p>`
-          : `<p class="home-weight-number">${average.value.toFixed(1)} <small>kg</small></p>`}
-      </div>
-      <div><small>次の中目標</small>
-        <p class="home-weight-target gold">${current?.target != null ? `${current.target.toFixed(1)} kg` : E(current?.name || '未設定')}</p>
-        ${rest === null ? '' : `<small>あと ${rest.toFixed(1)} kg</small>`}
-      </div>
-    </div>
+    ${homeWeightValues({ average, target: current?.target, targetName: current?.name })}
     ${homeWeightMap(goal, current)}
     ${homeNextAction(goal, current)}
     ${homeGrowthRoutines(goal, day, displayed)}
@@ -149,6 +167,66 @@ function homeMaintenanceCard(goal, day, displayed) {
   </article>`;
 }
 
+function priorHomeGoal(id, defaultName) {
+  const plan = state.plans.items.find(item => item.id === id);
+  return { id, name: plan?.title || defaultName, quests: plan?.quests ?? [] };
+}
+
+function homePriorRoom(day, displayed) {
+  const goal = priorHomeGoal('room', '快適な住環境を手に入れる');
+  const progress = state.mainGoals.room;
+  const rooms = roomSymbols.map(([name]) => ({
+    name,
+    clear: Boolean(progress.cleared) || progress.areas.includes(name),
+    active: progress.next.startsWith(name) || name === 'デスク' && progress.next.startsWith('机'),
+  }));
+  const cleared = rooms.filter(room => room.clear).length;
+  const quests = state.quests.filter(item => goal.quests.includes(item.id) && item.type === 'side');
+  const action = quests.find(item => !done(item));
+  if (action && action.repeat !== 'once') displayed.add(routineOccurrence(action.id, action.repeat, day));
+  const description = progress.next ? `次に片づける場所 · ${progress.next}` : action?.desc;
+  return `<article class="home-card home-cleaning">
+    ${homeCardHeading(goal, `${progress.cleared ? '攻略済み' : '攻略フェーズ'} · ${cleared} / ${rooms.length} エリアクリア`, 'home-mint', 'home', 'review-goal')}
+    ${homeProgress(cleared, rooms.length, 'エリアクリア')}
+    ${homeRoomMap(rooms)}
+    ${action ? homeNextAction(null, null, { ...action, desc: description })
+      : `<p class="home-empty">${E(description || (quests.length ? '片づけクエストは達成済みです。' : 'カードから片づけの進捗を記録できます。'))}</p>`}
+  </article>`;
+}
+
+function homePriorWeight(day, displayed) {
+  const goal = priorHomeGoal('weight', '理想の体を手に入れる');
+  const progress = state.mainGoals.weight;
+  const start = progress.checkpoints[0]?.start ?? progress.start;
+  const reached = new Set(progress.checkpoints.map(item => item.target));
+  if (progress.cleared) reached.add(progress.target);
+  const target = progress.next ?? progress.target;
+  const points = [...new Set([start?.weight, ...reached, target, progress.target])]
+    .filter(value => value != null).sort((a, b) => b - a);
+  const milestones = points.map(weight => ({
+    weight, clear: weight === start?.weight || reached.has(weight),
+    next: !progress.cleared && weight === target,
+  }));
+  const average = weightAverage(state.adventures.weights, day);
+  const preferred = ['food-log', 'walk-10000'];
+  const actions = state.quests.filter(item => item.type === 'side' && item.repeat === 'daily' && goal.quests.includes(item.id));
+  const selected = [...new Set([...preferred.map(id => actions.find(item => item.id === id)).filter(Boolean), ...actions])].slice(0, 2);
+  const tasks = [
+    { name: '体重を測定する', id: 'weight', action: 'review-goal', done: Object.hasOwn(state.adventures.weights, day) },
+    ...selected.map(item => {
+      const occurrence = routineOccurrence(item.id, item.repeat, day);
+      displayed.add(occurrence);
+      return { name: item.name, id: item.id, action: 'complete', done: done(item), occurrence };
+    }),
+  ];
+  return `<article class="home-card home-weight">
+    ${homeCardHeading(goal, progress.cleared ? '目標達成' : '成長フェーズ · 体重チェックポイント', 'home-pink', 'heart', 'review-goal')}
+    ${homeWeightValues({ average, latest: progress.current, target, reached: Boolean(progress.cleared), prior: true })}
+    ${homeWeightTimeline(milestones)}
+    ${homeGrowthTasks(tasks)}
+  </article>`;
+}
+
 function adventureHome() {
   const day = date();
   const xp = total();
@@ -157,8 +235,11 @@ function adventureHome() {
   const growth = goals.filter(goal => adventurePhase(state, goal) === 'growth');
   const keeping = goals.filter(goal => adventurePhase(state, goal) === 'keep');
   const displayed = new Set();
-  const mainCards = growth.map(goal => goal.kind === 'weight'
-    ? homeWeightCard(goal, day, displayed) : homeActionCard(goal));
+  const mainCards = [];
+  if (!goals.some(goal => goal.template === 'cleaning')) mainCards.push(homePriorRoom(day, displayed));
+  if (!goals.some(goal => goal.kind === 'weight')) mainCards.push(homePriorWeight(day, displayed));
+  mainCards.push(...growth.map(goal => goal.kind === 'weight'
+    ? homeWeightCard(goal, day, displayed) : homeActionCard(goal)));
   const older = main();
   if (older) mainCards.push(`<article class="home-card">${homeCardHeading(older, '従来のメインクエスト', 'home-mint', 'quest', 'home-legacy')}
     ${homeNextAction(null, null, older)}</article>`);

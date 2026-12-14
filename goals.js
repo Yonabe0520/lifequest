@@ -2,7 +2,6 @@
 
 const mainGoals = {
   weight: {
-    name: '75kg達成',
     icon: 'heart',
   },
   room: {
@@ -59,7 +58,7 @@ function normalizeGoals(data) {
       checkedAt: reviewTime(room?.checkedAt),
     },
   };
-  return data;
+  return normalizePlans(data);
 }
 
 function goalReview(id) {
@@ -102,6 +101,7 @@ function goalCard(id) {
   const progress = state.mainGoals[id];
   const isWeight = id === 'weight';
   const pending = goalReview(id);
+  const name = isWeight ? weightGoalName(progress) : goal.name;
   const summary = isWeight ? weightSummary(progress)
     : progress.next ? `次に片づける場所 · ${E(progress.next)}` : '次に片づける場所を決めましょう。';
   const weightInterval = isWeight ? weightIntervalSummary(progress) : '';
@@ -110,13 +110,13 @@ function goalCard(id) {
   return `<article class="panel goal-card${pending ? ' goal-pending' : ''}">
     <div class="row">
       <span class="iconbox gold">${I(goal.icon)}</span>
-      <div class="grow"><h3>${goal.name}</h3>
+      <div class="grow"><h3>${name}</h3>
         <p class="muted">${!isWeight && progress.cleared ? `達成日 ${E(progress.cleared)}` : summary}</p>
       </div>
     </div>
     ${weightInterval}${areas}
     ${isWeight || progress.cleared ? '' : `<p class="goal-review ${pending ? 'gold' : 'muted'}">${goalReviewText(id)}</p>`}
-    <button class="btn ${pending ? 'primary' : ''} wide" data-action="review-goal" data-id="${id}" aria-label="${goal.name}の進捗を確認">${isWeight ? '体重とチェックポイント' : progress.cleared ? '達成記録を見る' : '進捗を確認'}</button>
+    <button class="btn ${pending ? 'primary' : ''} wide" data-action="review-goal" data-id="${id}" aria-label="${name}の進捗を確認">${isWeight ? '体重とチェックポイント' : progress.cleared ? '達成記録を見る' : '進捗を確認'}</button>
   </article>`;
 }
 

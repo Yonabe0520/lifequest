@@ -9,16 +9,6 @@ const weightTracks = [
 const baseQuestXp = 20;
 const baseQuestIds = ['calorie-goal', 'walk-10000', 'sleep-seven-hours'];
 
-function normalizeBaseXp(data) {
-  if (!data.balancedBaseXp) {
-    data.quests = data.quests.map(quest =>
-      baseQuestIds.includes(quest.id) && quest.type === 'side' && quest.xp === 10
-        ? { ...quest, xp: baseQuestXp } : quest);
-    data.balancedBaseXp = true;
-  }
-  return data;
-}
-
 function weightTrack(statId) {
   return weightTracks.find(track => track.stats.includes(statId));
 }
@@ -65,7 +55,7 @@ function weightIntervalXp(start, end = null) {
   if (!start) return xp;
   for (const entry of state.log) {
     const track = weightTrack(entry.stat);
-    if (!track || (entry.type ?? state.quests.find(quest => quest.id === entry.quest)?.type) === 'main') continue;
+    if (!track || entry.adventureKind === 'reward' || (entry.type ?? state.quests.find(quest => quest.id === entry.quest)?.type) === 'main') continue;
     const inInterval = Number.isFinite(entry.time)
       ? entry.time > start.at && (!end || entry.time <= end.at)
       : entry.day > start.day && (!end || entry.day <= end.day);

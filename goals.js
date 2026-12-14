@@ -18,7 +18,7 @@ function goalLevelSources(data, id) {
     ...data.stats.filter(item => goal.stats.includes(item.id)).map(item => ({
       id: item.id,
       label: item.name,
-      xp: sum(data.log.filter(entry => entry.stat === item.id)),
+      xp: sum(data.log.filter(entry => entry.stat === item.id && !entry.playerOnly)),
       unit: 100,
     })),
   ];

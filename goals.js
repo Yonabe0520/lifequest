@@ -1,11 +1,9 @@
 'use strict';
 
-const targetWeight = 75;
 const mainGoals = {
   weight: {
     name: '75kg達成',
     icon: 'heart',
-    stats: ['exercise', 'food', 'sleep', 'strength', 'health', 'rest'],
   },
   room: {
     name: '部屋をきれいにする',
@@ -32,9 +30,9 @@ function goalLevels(data, id) {
     .map(source => [source.id, lv(source.xp, source.unit)]));
 }
 
-function storedWeight(value, minimum = 1) {
-  return Number.isFinite(value) && value >= minimum && value <= 999.9
-    && Math.round(value * 10) / 10 === value ? value : null;
+function storedGoalDate(value) {
+  return typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value)
+    && Number.isFinite(Date.parse(value)) ? value : null;
 }
 
 function roomArea(value) {
@@ -49,23 +47,14 @@ function normalizeGoals(data) {
       return [source, Number.isSafeInteger(level) && level > 0 ? level : current];
     }),
   );
-  const completionDate = value => typeof value === 'string'
-    && /^\d{4}-\d{2}-\d{2}$/.test(value) ? value : null;
   const reviewTime = value => Number.isSafeInteger(value) && value > 0 ? value : null;
   const areas = Array.isArray(room?.areas) ? room.areas.map(roomArea).filter(Boolean) : [];
   data.mainGoals = {
-    weight: {
-      current: storedWeight(weight?.current),
-      previous: storedWeight(weight?.previous),
-      next: storedWeight(weight?.next, targetWeight),
-      cleared: completionDate(weight?.cleared),
-      reviewed: reviewLevels('weight', weight?.reviewed),
-      checkedAt: reviewTime(weight?.checkedAt),
-    },
+    weight: normalizeWeight(weight),
     room: {
       next: roomArea(room?.next ?? '床の通り道'),
       areas: [...new Set(areas)],
-      cleared: completionDate(room?.cleared),
+      cleared: storedGoalDate(room?.cleared),
       reviewed: reviewLevels('room', room?.reviewed),
       checkedAt: reviewTime(room?.checkedAt),
     },
@@ -74,6 +63,7 @@ function normalizeGoals(data) {
 }
 
 function goalReview(id) {
+  if (id === 'weight') return null;
   const progress = state.mainGoals[id];
   if (progress.cleared) return null;
   return goalLevelSources(state, id).find(source =>
@@ -95,19 +85,6 @@ function goalReviewText(id) {
   return `${E(closest.label)}の次のレベルまであと ${closest.remaining} XP`;
 }
 
-function weightSummary(progress) {
-  if (progress.current === null) return '体重を記録すると、75 kgまでの距離が表示されます。';
-  if (progress.cleared) return `達成日 ${E(progress.cleared)} · 最新 ${progress.current} kg`;
-  const remaining = Math.max(0, Math.round((progress.current - targetWeight) * 10) / 10);
-  return `現在 ${progress.current} kg · あと ${remaining} kg`;
-}
-
-function nextWeightSummary(progress) {
-  if (progress.next === null) return '';
-  const reached = progress.current !== null && progress.current <= progress.next;
-  return `次の目安 ${progress.next} kg${reached ? 'に到達' : ''}`;
-}
-
 function goalActivity(id) {
   const checkedAt = state.mainGoals[id].checkedAt;
   const checkedDay = checkedAt === null ? '' : date(new Date(checkedAt));
@@ -127,8 +104,7 @@ function goalCard(id) {
   const pending = goalReview(id);
   const summary = isWeight ? weightSummary(progress)
     : progress.next ? `次に片づける場所 · ${E(progress.next)}` : '次に片づける場所を決めましょう。';
-  const nextWeight = isWeight && progress.next !== null && !progress.cleared
-    ? `<p class="muted">${nextWeightSummary(progress)}</p>` : '';
+  const weightInterval = isWeight ? weightIntervalSummary(progress) : '';
   const areas = !isWeight && progress.areas.length
     ? `<p class="muted">片づけ済み · ${progress.areas.map(E).join('、')}</p>` : '';
   return `<article class="panel goal-card${pending ? ' goal-pending' : ''}">
@@ -138,9 +114,9 @@ function goalCard(id) {
         <p class="muted">${!isWeight && progress.cleared ? `達成日 ${E(progress.cleared)}` : summary}</p>
       </div>
     </div>
-    ${nextWeight}${areas}
-    ${progress.cleared ? '' : `<p class="goal-review ${pending ? 'gold' : 'muted'}">${goalReviewText(id)}</p>`}
-    <button class="btn ${pending ? 'primary' : ''} wide" data-action="review-goal" data-id="${id}" aria-label="${goal.name}の進捗を確認">${progress.cleared ? '達成記録を見る' : '進捗を確認'}</button>
+    ${weightInterval}${areas}
+    ${isWeight || progress.cleared ? '' : `<p class="goal-review ${pending ? 'gold' : 'muted'}">${goalReviewText(id)}</p>`}
+    <button class="btn ${pending ? 'primary' : ''} wide" data-action="review-goal" data-id="${id}" aria-label="${goal.name}の進捗を確認">${isWeight ? '体重とチェックポイント' : progress.cleared ? '達成記録を見る' : '進捗を確認'}</button>
   </article>`;
 }
 
@@ -159,22 +135,11 @@ function goalReviewButton(className = 'btn wide') {
 
 function goalReviewForm(id) {
   const goal = mainGoals[id];
-  if (!goal) return;
+  if (id === 'weight') return weightGoalForm();
+  if (id !== 'room') return;
   const progress = state.mainGoals[id];
   const pending = goalReview(id);
-  const fields = id === 'weight'
-    ? `<p class="muted">${weightSummary(progress)}</p>
-      ${progress.previous === null ? '' : `<p class="muted">前回の記録 ${progress.previous} kg</p>`}
-      <div class="field"><label for="goal-weight">最新の体重（kg）</label>
-        <input id="goal-weight" name="current" type="number" inputmode="decimal" min="1" max="999.9" step="0.1" value="${progress.current ?? ''}">
-      </div>
-      <div class="field"><label for="goal-weight-next">次に見る体重の目安（任意、kg）</label>
-        <input id="goal-weight-next" name="next" type="number" inputmode="decimal" min="${targetWeight}" max="999.9" step="0.1" value="${progress.next ?? ''}" placeholder="例：77.5">
-      </div>
-      ${progress.cleared
-        ? '<label class="goal-choice"><input type="checkbox" name="reopen">75kg達成の記録を取り消す</label>'
-        : '<p class="muted">最新の体重が75 kg以下ならメイン達成になります。</p>'}`
-    : `${progress.areas.length ? `<p class="muted">片づけ済み · ${progress.areas.map(E).join('、')}</p>` : ''}
+  const fields = `${progress.areas.length ? `<p class="muted">片づけ済み · ${progress.areas.map(E).join('、')}</p>` : ''}
       ${progress.next && !progress.areas.includes(progress.next)
         ? `<label class="goal-choice"><input type="checkbox" name="area-cleared">${E(progress.next)}を片づけた</label>` : ''}
       <div class="field"><label for="goal-area">次に片づける場所</label>
@@ -193,33 +158,18 @@ function goalReviewForm(id) {
 function updateGoalProgress(id, fields) {
   const saved = state.mainGoals[id];
   const progress = { ...saved, reviewed: goalLevels(state, id), checkedAt: Date.now() };
-  if (id === 'weight') {
-    const current = fields.get('current');
-    const next = fields.get('next');
-    progress.current = storedWeight(Number(current));
-    progress.next = storedWeight(Number(next), targetWeight);
-    if ((current && progress.current === null) || (next && progress.next === null)) return null;
-    if (progress.current !== null && progress.current !== saved.current) progress.previous = saved.current;
-    if (fields.has('reopen')) progress.cleared = null;
-    else if (progress.current !== null && progress.current <= targetWeight) progress.cleared ||= date();
-  } else {
-    const next = roomArea(fields.get('next'));
-    const areaCleared = Boolean(saved.next && fields.has('area-cleared'));
-    if (areaCleared) progress.areas = [...new Set([...saved.areas, saved.next])];
-    progress.next = areaCleared && next === saved.next ? '' : next;
-    progress.cleared = fields.has('cleared') ? saved.cleared || date() : null;
-  }
+  const next = roomArea(fields.get('next'));
+  const areaCleared = Boolean(saved.next && fields.has('area-cleared'));
+  if (areaCleared) progress.areas = [...new Set([...saved.areas, saved.next])];
+  progress.next = areaCleared && next === saved.next ? '' : next;
+  progress.cleared = fields.has('cleared') ? saved.cleared || date() : null;
   return progress;
 }
 
 function saveGoalReview(form) {
   const id = form.dataset.id;
-  if (!Object.keys(mainGoals).includes(id)) return;
+  if (id !== 'room') return;
   const progress = updateGoalProgress(id, new FormData(form));
-  if (!progress) {
-    toast('体重と次の目安を確認してください。', false);
-    return;
-  }
   const next = { ...state, mainGoals: { ...state.mainGoals, [id]: progress } };
   if (!save(next)) return;
   const justCleared = progress.cleared && !state.mainGoals[id].cleared;

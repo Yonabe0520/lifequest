@@ -1,7 +1,7 @@
 const legacyCache = 'lifequest-v1.0.0';
 const cachePrefix = `lifequest:${self.registration.scope}:`;
-const cacheName = `${cachePrefix}5`;
-const files = ['./', './index.html', './goals.js', './manifest.webmanifest', './icon-192.png', './icon-512.png'];
+const cacheName = `${cachePrefix}6`;
+const files = ['./', './index.html', './goals.js', './weight.js', './manifest.webmanifest', './icon-192.png', './icon-512.png'];
 const assetUrls = new Set(files.map(file => new URL(file, self.registration.scope).href));
 
 self.addEventListener('install', event => {

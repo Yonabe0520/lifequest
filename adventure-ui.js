@@ -35,33 +35,6 @@ function routineCandidates(data, day) {
   return all;
 }
 
-function adventureNext(data, routines) {
-  const candidates = [];
-  for (const goal of data.adventures.goals) {
-    if (adventurePhase(data, goal) === 'keep') continue;
-    const stage = currentAdventureStage(data, goal);
-    if (!stage) continue;
-    for (const item of stage.actions.filter(action => !adventureActionDone(data, action))) {
-      candidates.push({ goal, stage, item, xp: item.xp, due: item.due ?? stage.due ?? goal.due,
-        priority: Math.min(item.priority, stage.priority), order: 0 });
-    }
-    if (stage.target === null && !stage.actions.length) candidates.push({
-      goal, item: { id: stage.id, name: stage.name }, xp: 25, due: stage.due ?? goal.due,
-      priority: stage.priority, order: 0,
-    });
-  }
-  if (data === state && main()) {
-    const item = main();
-    candidates.push({ item, xp: item.xp, order: 0 });
-  }
-  for (const routine of routines.filter(item => item.ready && !item.done)) {
-    candidates.push({ ...routine, due: routine.item.due, order: 1 });
-  }
-  candidates.sort((a, b) => (a.due ?? '9999-12-31').localeCompare(b.due ?? '9999-12-31')
-    || (a.priority ?? a.item.priority ?? 2) - (b.priority ?? b.item.priority ?? 2) || a.order - b.order);
-  return candidates[0];
-}
-
 function adventureCompleteButton(candidate, { large = false } = {}) {
   const { item, goal, occurrence } = candidate;
   if (candidate.done) return '<span class="tag green">達成済み</span>';
@@ -96,37 +69,6 @@ function homeRoutinePanel(title, candidates, empty) {
         : `<p class="muted">${empty}</p>`}
     </div>
   </section>`;
-}
-
-function adventureHome() {
-  const xp = total();
-  const xpNext = 200 - xp % 200;
-  const routines = routineCandidates(state, date());
-  const next = adventureNext(state, routines);
-  const goals = state.adventures.goals;
-  const nextDetail = next?.goal ? `${next.goal.name}${next.stage ? ` · ${next.stage.name}` : ''}` : '';
-  return `<section class="panel player" aria-label="プレイヤー">
-    <div class="row between"><strong class="level"><small>Lv.</small> ${lv(xp, 200)}</strong>
-      <span class="tag gold">累積 ${xp} XP</span></div>
-    ${adventureTitles(state).filter(([id, , available]) => available && id === state.adventures.title).map(([, name]) => `<p class="gold">${name}</p>`).join('')}
-    ${bar(xp, 200, '#e6bd70')}<p class="muted">次のレベルまで ${xpNext} XP</p>
-  </section>
-  <section class="panel quest-main next-quest" aria-label="NEXT QUEST">
-    <h2 class="over gold">NEXT QUEST</h2>
-    ${next ? `<h1>${E(next.item.name)}</h1>
-      ${nextDetail ? `<p class="muted">${E(nextDetail)}</p>` : ''}
-      ${next.due ? `<p class="muted">期限 ${E(next.due)}</p>` : ''}
-      <p class="gold">+${next.xp} XP</p>
-      ${adventureCompleteButton(next, { large: true })}`
-      : '<h1>いま達成できるクエストは完了</h1>'}
-  </section>
-  ${homeRoutinePanel('今日のデイリークエスト', routines.filter(item => item.item.repeat === 'daily'), '毎日のクエストを追加できます。')}
-  ${homeRoutinePanel('ウィークリークエスト', routines.filter(item => item.item.repeat === 'weekly'), '毎週のクエストはまだありません。')}
-  <div class="section"><h2>進行中の大目標</h2><button class="ghost" data-action="adventure-add">追加</button></div>
-  <section class="panel">${goals.length ? goals.map(adventureGoalRow).join('') :
-    '<p class="muted">掃除・ダイエットのテンプレートから始められます。</p>'}</section>
-  <div class="section"><h2>分野別ステータス</h2><button class="ghost" data-action="stats">編集</button></div>
-  <section class="panel">${state.stats.map(statRow).join('') || '<p class="muted">ステータスを追加できます。</p>'}</section>`;
 }
 
 function adventureGoalRow(goal) {

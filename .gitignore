@@ -1,2 +1,5 @@
 .DS_Store
 lifequest-backup*.json
+android/.gradle/
+android/**/build/
+android/local.properties

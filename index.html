@@ -167,6 +167,7 @@ const stat=id=>state.stats.find(s=>s.id===id)||{name:'削除済みステータ�
 let hierarchyGoal = "", hierarchyStage = "";
 let state = load(), page = 'home', filter = 'all', timer, modalReturn = null;
 let day = date();
+const androidApp = location.origin === 'https://appassets.androidplatform.net';
 function navTo(p, nextFilter = 'all'){page=p;filter=nextFilter;render();window.scrollTo(0,0)}
 function render() {
   day = date();
@@ -253,8 +254,32 @@ function play(){if(!state.settings.sound)return;try{let C=window.AudioContext||w
 function statEditor(){openSheet('ステータスの管理',`<p class="muted">名前・色・アイコンを自由に変更できます。100 XPごとにレベルアップします。</p><div style="margin-top:12px">${state.stats.map(s=>`<div class="quest-line"><span class="iconbox" style="color:${color(s.color)}">${I(s.icon)}</span><div class="grow"><h3>${E(s.name)}</h3><div class="muted">Lv. ${lv(sx(s.id))} · ${sx(s.id)} XP</div></div><button class="iconbtn" data-action="editstat" data-id="${E(s.id)}" aria-label="編集 ${E(s.name)}">${I('edit')}</button></div>`).join('')}</div><button class="btn primary wide" data-action="addstat" style="margin-top:12px">${I('plus')} ステータスを追加</button>`)}
 const iconNames={star:'星',dumbbell:'筋力',heart:'健康',brain:'知力',work:'仕事',home:'生活',moon:'回復',trophy:'実績',bolt:'エネルギー',clock:'時間'};function editStat(id){let s=state.stats.find(s=>s.id===id);openSheet(s?'ステータス編集':'ステータス追加',`<form id="stat-form" data-id="${E(id||'')}"><div class="field"><label for="sn">名前</label><input id="sn" name="name" required maxlength="25" value="${E(s?.name||'')}" placeholder="例：創造力"></div><div class="field"><label for="sc">色</label><input id="sc" name="color" type="color" value="${color(s?.color||'#79a8ec')}"></div><div class="field"><label for="si">アイコン</label><select id="si" name="icon">${Object.entries(iconNames).map(([i,n])=>`<option value="${i}" ${s?.icon===i?'selected':''}>${n}</option>`).join('')}</select></div><button class="btn primary wide" type="submit">保存する</button></form>${s?`<button class="ghost danger wide" data-action="delstat" data-id="${E(s.id)}">このステータスを削除</button>`:''}<button class="ghost wide" data-action="stats">一覧に戻る</button>`)}
 function editQuest(id){if(!state.stats.length){toast('先にステータスを追加してください。',false);statEditor();return}let q=state.quests.find(q=>q.id===id),idx=state.quests.indexOf(q);openSheet(q?'クエスト編集':'クエスト追加',`<form id="quest-form" data-id="${E(id||'')}"><div class="field"><label for="qn">クエスト名</label><input id="qn" name="name" required maxlength="80" value="${E(q?.name||'')}" placeholder="例：英語を15分学ぶ"></div><div class="field"><label for="qd">説明（任意）</label><input id="qd" name="desc" maxlength="140" value="${E(q?.desc||'')}"></div><div class="grid2"><div class="field"><label for="qt">種類</label><select id="qt" name="type"><option value="main" ${q?.type==='main'?'selected':''}>メイン</option><option value="side" ${q?.type!=='main'?'selected':''}>サブ</option></select></div><div class="field"><label for="qr">繰り返し</label><select id="qr" name="repeat">${Object.entries(repeatName).map(([k,n])=>`<option value="${k}" ${q?.repeat===k?'selected':''}>${n}</option>`).join('')}</select></div></div><div class="grid2"><div class="field"><label for="qs">育つステータス</label><select id="qs" name="stat">${state.stats.map(s=>`<option value="${E(s.id)}" ${q?.stat===s.id?'selected':''}>${E(s.name)}</option>`).join('')}</select></div><div class="field"><label for="qx">経験値（XP）</label><input id="qx" name="xp" type="number" min="1" max="10000" step="1" required value="${q?.xp||20}"></div></div><button class="btn primary wide" type="submit">保存する</button></form>${q?`<div class="grid2" style="margin-top:12px"><button class="btn" data-action="moveup" data-id="${E(q.id)}" ${idx===0?'disabled':''}>↑ 順番を上へ</button><button class="btn" data-action="movedown" data-id="${E(q.id)}" ${idx===state.quests.length-1?'disabled':''}>↓ 順番を下へ</button></div><button class="ghost danger wide" data-action="delquest" data-id="${E(q.id)}">クエストを削除（履歴は保持）</button><button class="btn wide" data-action="copyquest" data-id="${E(q.id)}">クエストを複製</button>`:''}`)}
-function settings(){openSheet('設定',`<div class="field"><label for="effect">達成演出</label><select id="effect" data-setting="effect"><option value="full" ${state.settings.effect==='full'?'selected':''}>豪華：クエストクリア画面・紙吹雪</option><option value="simple" ${state.settings.effect==='simple'?'selected':''}>シンプル：チェック通知</option><option value="off" ${state.settings.effect==='off'?'selected':''}>なし</option></select></div><div class="setting row between"><div><h3>効果音</h3><div class="muted">達成時に短いオリジナルの音を再生</div></div><input class="switch" type="checkbox" data-setting="sound" aria-label="効果音" ${state.settings.sound?'checked':''}></div><div class="setting"><button class="btn wide" data-action="stats">ステータスの管理</button></div><div class="setting"><h3>データの保存・復元</h3><p class="muted">データはこのブラウザに保存されます。端末の変更やブラウザデータ削除に備えてバックアップを出力してください。</p><div class="grid2" style="margin-top:12px"><button class="btn" data-action="export">バックアップ出力</button><button class="btn" data-action="import">復元</button></div><input id="import-file" type="file" accept=".json,application/json" hidden></div><div class="setting"><h3>使い方</h3><p class="muted">プレイヤーは200 XP、各ステータスは100 XPごとにレベルアップ。毎日・毎週のクエストは日本時間で更新されます。後回しでも経験値は減りません。</p><p class="muted">iPhone：HTTPSで公開したURLをSafariで開き、共有メニューからホーム画面に追加できます。</p></div><button class="ghost danger wide" data-action="reset">全データを初期化</button><div class="muted" style="text-align:center">LifeQuest · ローカル保存</div>`)}
-function exportData(){let b=new Blob([JSON.stringify(state,null,2)],{type:'application/json'}),url=URL.createObjectURL(b),a=document.createElement('a');a.href=url;a.download=`lifequest-backup-${date()}.json`;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000)}
+function settings(){openSheet('設定',`<div class="field"><label for="effect">達成演出</label><select id="effect" data-setting="effect"><option value="full" ${state.settings.effect==='full'?'selected':''}>豪華：クエストクリア画面・紙吹雪</option><option value="simple" ${state.settings.effect==='simple'?'selected':''}>シンプル：チェック通知</option><option value="off" ${state.settings.effect==='off'?'selected':''}>なし</option></select></div><div class="setting row between"><div><h3>効果音</h3><div class="muted">達成時に短いオリジナルの音を再生</div></div><input class="switch" type="checkbox" data-setting="sound" aria-label="効果音" ${state.settings.sound?'checked':''}></div><div class="setting"><button class="btn wide" data-action="stats">ステータスの管理</button></div><div class="setting"><h3>データの保存・復元</h3><p class="muted">データはこの${androidApp ? 'アプリ' : 'ブラウザ'}に保存されます。端末を変更するときに備えてバックアップを出力してください。</p><div class="grid2" style="margin-top:12px"><button class="btn" data-action="export">バックアップ出力</button><button class="btn" data-action="import">復元</button></div><input id="import-file" type="file" accept=".json,application/json" hidden></div><div class="setting"><h3>使い方</h3><p class="muted">プレイヤーは200 XP、各ステータスは100 XPごとにレベルアップ。毎日・毎週のクエストは日本時間で更新されます。後回しでも経験値は減りません。</p>${androidApp ? '' : '<p class="muted">iPhoneでは、Safariの共有メニューからホーム画面に追加できます。</p>'}</div><button class="ghost danger wide" data-action="reset">全データを初期化</button><div class="muted" style="text-align:center">LifeQuest · ローカル保存</div>`)}
+function exportData() {
+  const contents = JSON.stringify(state, null, 2);
+  if (androidApp) {
+    if (window.LifeQuestBackup) window.LifeQuestBackup.postMessage(contents);
+    else toast('バックアップ出力には Android System WebView の更新が必要です。', false);
+    return;
+  }
+  const url = URL.createObjectURL(new Blob([contents], { type: 'application/json' }));
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = 'lifequest-backup-' + date() + '.json';
+  document.body.append(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+function handleAndroidBack() {
+  if (document.querySelector('#modal [role="dialog"]')) closeSheet();
+  else if (page === 'stage' || page === 'maintenance') openAdventureDetail(hierarchyGoal);
+  else if (page === 'habits') navTo('quests');
+  else if (page !== 'home') navTo('home');
+  else return false;
+  return true;
+}
 document.addEventListener('click',e=>{let b=e.target.closest('[data-action]');if(!b||b.disabled)return;let a=b.dataset.action,id=b.dataset.id;if(a==='dismiss'&&e.target!==b)return;switch(a){case 'adventure-add':chooseAdventureTemplate();break;
 case 'adventure-template':addCampaignTemplate(id);break;
 case 'adventure-open':openAdventureDetail(b.dataset.goal);break;
@@ -304,5 +329,5 @@ if(t.id==='adventure-title'){setAdventureTitle(t.value);return}if(t.dataset.sett
   if (event.key !== key || !event.newValue) return;
   try { state = validate(JSON.parse(event.newValue)); render(); } catch {}
 });
-setInterval(()=>{if(day!==date()&&!document.hidden)render()},30000);render();if('serviceWorker' in navigator&&/^https?:$/.test(location.protocol))navigator.serviceWorker.register('./sw.js').catch(()=>{});
+setInterval(()=>{if(day!==date()&&!document.hidden)render()},30000);render();if(!androidApp&&'serviceWorker' in navigator&&/^https?:$/.test(location.protocol))navigator.serviceWorker.register('./sw.js').catch(()=>{});
 </script></body></html>

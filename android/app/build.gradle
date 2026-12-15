@@ -1,0 +1,61 @@
+plugins {
+    id 'com.android.application' version '9.0.1'
+}
+
+android {
+    namespace 'io.github.yonabe0520.lifequest'
+    compileSdk 36
+
+    defaultConfig {
+        applicationId 'io.github.yonabe0520.lifequest'
+        minSdk 26
+        targetSdk 36
+        versionCode 1
+        versionName '1.0'
+    }
+
+    buildFeatures {
+        resValues true
+    }
+
+    buildTypes {
+        debug {
+            applicationIdSuffix '.debug'
+            resValue 'string', 'app_name', 'LifeQuest（テスト）'
+        }
+        release {
+            resValue 'string', 'app_name', 'LifeQuest'
+        }
+    }
+
+    sourceSets {
+        main {
+            assets.srcDir layout.buildDirectory.dir('generated/lifequest/assets').get().asFile
+            res.srcDir layout.buildDirectory.dir('generated/lifequest/res').get().asFile
+        }
+    }
+}
+
+dependencies {
+    implementation 'androidx.activity:activity:1.10.1'
+    implementation 'androidx.webkit:webkit:1.14.0'
+}
+
+def stageWebAssets = tasks.register('stageWebAssets', Sync) {
+    from(rootProject.projectDir.parentFile) {
+        include '*.js', '*.css', 'index.html', 'manifest.webmanifest', 'icon-*.png'
+    }
+    into layout.buildDirectory.dir('generated/lifequest/assets/site')
+}
+
+def stageLauncherIcon = tasks.register('stageLauncherIcon', Sync) {
+    from(rootProject.projectDir.parentFile) {
+        include 'icon-192.png'
+        rename 'icon-192.png', 'lifequest_icon.png'
+    }
+    into layout.buildDirectory.dir('generated/lifequest/res/drawable-nodpi')
+}
+
+tasks.named('preBuild') {
+    dependsOn stageWebAssets, stageLauncherIcon
+}

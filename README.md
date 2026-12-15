@@ -18,6 +18,25 @@ iPhoneからアクセスできるHTTPSの静的ホスティングに、HTML、Ja
 
 保存先はブラウザのローカルストレージです。端末やURLを変える際は、設定の「バックアップ出力」でJSONを保存し、新しい環境で「復元」を使います。復元すると現在のデータが置き換わります。個人のバックアップJSONは公開フォルダやGitの外に保管してください。
 
+## AndroidのAPKを作る
+
+Android版はWeb版と同じ画面とロジックを同梱し、初回起動からオフラインで使えます。Android 8以降に対応し、記録はアプリ内に保存されます。設定の「バックアップ出力」と「復元」ではAndroid標準のファイル選択画面が開きます。
+
+このMacではJava 17とAndroid SDK 36を使ってビルドできます。プロジェクトのルートで以下を実行すると、APKをビルドし、このMacのLifeQuest専用鍵で署名できます。
+
+```sh
+export ANDROID_HOME="$HOME/Library/Android/sdk"
+android/gradlew --project-dir android :app:assembleRelease
+lifequest_signing="$HOME/.android/lifequest-signing"
+"$ANDROID_HOME/build-tools/36.0.0/apksigner" sign --v4-signing-enabled false \
+  --ks "$lifequest_signing/lifequest.p12" --ks-key-alias lifequest \
+  --ks-pass "file:$lifequest_signing/password" --out ../LifeQuest-Android.apk \
+  android/app/build/outputs/apk/release/app-release-unsigned.apk
+"$ANDROID_HOME/build-tools/36.0.0/apksigner" verify ../LifeQuest-Android.apk
+```
+
+Android版を更新するときは、同じ署名鍵を使い `android/app/build.gradle` の `versionCode` を上げます。署名鍵とパスワードファイルはプロジェクトの外で保管します。
+
 ## この版を試す
 
 1. ホームの目標カードを開きます。テンプレートを増やすときは「新しい目標を追加」を選びます。

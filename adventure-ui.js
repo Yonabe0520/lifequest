@@ -18,14 +18,22 @@ function adventureGoalRow(goal) {
     ${adventureButton('adventure-open', '開く', goal.id)}</div>`;
 }
 
-function hierarchyTask({ name, xp, done, disabled, action, id, goal, occurrence = '' }) {
-  return `<button class="hierarchy-task" type="button" aria-label="${E(name)}" aria-pressed="${done}"
-    data-action="${action}" data-id="${E(id)}" data-goal="${E(goal)}" data-occurrence="${E(occurrence)}"
-    ${disabled || done ? 'disabled' : ''}>
-    <span class="hierarchy-check" aria-hidden="true">${done ? '✓' : ''}</span>
-    <span class="hierarchy-taskname">${E(name)}</span>
-    <span class="hierarchy-xp">${xp == null ? '' : `+${xp} XP`}</span>
-  </button>`;
+function hierarchyTask({ name, xp, entry, disabled, action, id, goal, occurrence = '', stage, direct, legacy }) {
+  const done = Boolean(entry);
+  return `<div class="hierarchy-taskrow">
+    <button class="hierarchy-task" type="button" aria-label="${E(name)}" aria-pressed="${done}"
+      data-action="${done ? 'task-undo' : action}" data-id="${E(entry?.id ?? id)}" data-goal="${E(goal)}"
+      data-occurrence="${E(occurrence)}" ${disabled && !done ? 'disabled' : ''}
+      ${done ? 'aria-description="もう一度押すと達成を取り消します"' : ''}>
+      <span class="hierarchy-check" aria-hidden="true">${done ? '✓' : ''}</span>
+      <span class="hierarchy-tasktext"><span class="hierarchy-taskname">${E(name)}</span>
+        ${done ? '<small class="muted">タップで取り消し</small>' : ''}</span>
+      <span class="hierarchy-xp">${xp == null ? '' : `+${xp} XP`}</span>
+    </button>
+    <button class="hierarchy-taskedit" type="button" aria-label="${E(name)}の編集"
+      data-action="${legacy ? 'editquest' : 'adventure-item-edit'}" data-id="${E(id)}"
+      data-goal="${E(goal)}" data-stage="${E(stage)}" data-direct="${Boolean(direct)}">編集</button>
+  </div>`;
 }
 
 function hierarchyTaskGroup(label, tasks, empty = '') {
@@ -34,13 +42,14 @@ function hierarchyTaskGroup(label, tasks, empty = '') {
     <div class="hierarchy-card hierarchy-tasklist">${tasks.map(hierarchyTask).join('') || `<p class="muted">${E(empty)}</p>`}</div></section>`;
 }
 
-function actionTask(goal, item, locked = false) {
-  return { name: item.name, xp: item.xp, done: adventureActionDone(state, item), disabled: locked,
+function actionTask(goal, item, stage) {
+  return { name: item.name, xp: item.xp, entry: adventureActionEntry(state, item),
+    disabled: stage && stageCleared(state, goal, stage), stage: stage?.id, direct: !stage,
     action: 'adventure-complete', id: item.id, goal: goal.id };
 }
 
 function legacyTask(item) {
-  return { name: item.name, xp: item.xp, done: done(item),
+  return { name: item.name, xp: item.xp, legacy: true, entry: recordedQuestEntry(state, item),
     disabled: item.type === 'main' && main()?.id !== item.id, action: 'complete', id: item.id,
     occurrence: item.repeat === 'once' ? '' : routineOccurrence(item.id, item.repeat, date()) };
 }
@@ -53,10 +62,8 @@ function hierarchyRoutines(goal, includeLinked = true) {
   return ['daily','weekly','once'].map(repeat => {
     const tasks = routines.filter(item => item.repeat === repeat).map(item => {
       const detail = routineDetails(state, item, day);
-      const needed = item.rule === 'strength' && !detail.done ? ` · ${Math.min(trainingDays(state, day), 3)}/3日` : '';
-      const description = item.rule === 'walking' && item.name === 'ウォーキングをする'
-        ? `${goal.weight?.walkMinutes ?? 20}分ウォーキングする` : item.name;
-      return { name: description + needed, xp: detail.legacy?.xp ?? item.xp, done: detail.done,
+      const needed = item.rule === 'strength' && !detail.entry ? ` · ${Math.min(trainingDays(state, day), 3)}/3日` : '';
+      return { name: adventureTaskName(goal, item) + needed, xp: detail.legacy?.xp ?? item.xp, entry: detail.entry,
         disabled: item.rule !== 'scale' && !routineReady(state, item, day),
         action: item.rule === 'scale' ? 'adventure-weigh' : 'adventure-complete', id: item.id, goal: goal.id, occurrence: detail.occurrence };
     });
@@ -210,7 +217,7 @@ function hierarchyStageScreen(goal, stage) {
       ${archived ? '<p class="muted">以前の記録で達成済み</p>' : ''}
     </div>
     ${hierarchyCheckpoints(goal,stage)}
-    ${hierarchyTaskGroup('必要なアクション', stage.actions.map(item => actionTask(goal,item,completed)), 'アクションを追加できます。')}
+    ${hierarchyTaskGroup('必要なアクション', stage.actions.map(item => actionTask(goal,item,stage)), 'アクションを追加できます。')}
     ${!completed && stage.target === null && !stage.actions.length
       ? adventureButton('adventure-complete','中目標を達成',goal.id,stage.id) : ''}
     ${completed ? `<button class="hierarchy-card hierarchy-room" data-action="adventure-open" data-goal="${E(goal.id)}">✓ この中目標を完了　›</button>` : ''}`;

@@ -1,6 +1,6 @@
 const legacyCache = 'lifequest-v1.0.0';
 const cachePrefix = `lifequest:${self.registration.scope}:`;
-const cacheName = `${cachePrefix}11`;
+const cacheName = `${cachePrefix}12`;
 const files = ['./', './index.html', './home.css', './home.js', './goals.js', './weight.js', './plans.js', './adventures.js', './hierarchy-model.js', './adventure-templates.js', './adventure-editor.js', './adventure-ui.js', './adventure-session.js', './manifest.webmanifest', './icon-192.png', './icon-512.png'];
 const assetUrls = new Set(files.map(file => new URL(file, self.registration.scope).href));
 

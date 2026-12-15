@@ -82,9 +82,14 @@ function openAdventureItemEditor(goalId, stageId, id, direct = false) {
   if (!goal) return;
   const stage = goal.stages.find(item => item.id === stageId);
   const item = (stage?.actions ?? (direct ? goal.actions : goal.routines)).find(item => item.id === id);
-  openSheet(stage || direct ? 'アクションを設定' : 'ルーティンを設定', `
+  const walking = item?.rule === 'walking';
+  const defaultMinutes = goal.weight?.walkMinutes ?? 20;
+  openSheet(item ? `${adventureTaskName(goal, item)} · 編集` : stage || direct ? 'アクションを追加' : 'ルーティンを追加', `
     <form id="adventure-item-form" data-goal="${goal.id}" data-stage="${E(stageId)}" data-direct="${direct}" data-item="${E(id)}" class="goal-form">
       ${adventureField('name', 'クエスト名', item?.name, 'required maxlength="100"')}
+      ${walking ? `${adventureField('minutes', 'ウォーキング時間（分）', item.walkMinutes,
+        `type="number" min="1" max="720" inputmode="numeric" placeholder="${defaultMinutes}" aria-describedby="adv-minutes-help"`)}
+        <p id="adv-minutes-help" class="muted">空欄の場合は大目標の設定（${defaultMinutes}分）を使います。</p>` : ''}
       ${adventureField('desc', '説明（任意）', item?.desc, 'maxlength="300"')}
       ${adventureSelect('stat', 'XPの分野', state.stats.map(item => [item.id, item.name]), item?.stat ?? goal.stat)}
       ${adventureField('xp', 'XP', item?.xp ?? 10, 'type="number" min="1" max="100" required')}
@@ -209,6 +214,7 @@ function saveAdventureEditor(form) {
   const item = makeAdventureItem({
     ...previous, name, stat, desc: data.get('desc'), xp: Number(data.get('xp')), due: day, priority,
     ...(stage || direct ? {} : { repeat: data.get('repeat'), phase: data.get('phase') }),
+    ...(previous?.rule === 'walking' ? { walkMinutes: Number(data.get('minutes')) } : {}),
   }, stat);
   const updated = previous ? list.map(entry => entry.id === itemId ? item : entry) : [...list, item];
   saveAdventureDefinition(stage ? { ...goal, stages: goal.stages.map(entry =>
@@ -278,7 +284,7 @@ function openHierarchyManagement(goalId, stageId = '') {
     ${adventureButton('adventure-item-edit','ルーティンを追加',goalId)}`;
   const checkpoints = goalCheckpoints(goal, stage);
   const items = (list, direct = false) => list.map(item => `<div class="adventure-item">
-    <strong>${E(item.name)}</strong><div class="adventure-tools">
+    <strong>${E(adventureTaskName(goal, item))}</strong><div class="adventure-tools">
       ${adventureButton('adventure-item-edit','編集',goalId,item.id,`data-stage="${E(stage?.id)}" data-direct="${direct}"`)}
       ${adventureTools(goal,item.id,stage?.id,direct)}
     </div></div>`).join('');

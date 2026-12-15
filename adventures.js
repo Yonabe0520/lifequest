@@ -44,6 +44,7 @@ function adventureItem(raw, goalStat) {
       phase: Object.hasOwn(adventurePhases, raw.phase) ? raw.phase : 'both',
       rule: ['scale', 'strength', 'average', 'walking', 'calories', 'training'].includes(raw.rule) ? raw.rule : '',
       legacy: itemId(raw.legacy),
+      ...(raw.rule === 'walking' ? { walkMinutes: boundedNumber(raw.walkMinutes, null, 1, 720) } : {}),
     } : {}),
   };
 }
@@ -118,13 +119,18 @@ function adventurePhase(data, goal) {
 }
 
 function stageCleared(data, goal, stage) {
+  const actionsDone = stage.actions.every(action => adventureActionDone(data, action));
   return data.adventures.awards.some(award => award.goal === goal.id && award.kind === 'stage' &&
-    (award.stage === stage.id || (stage.target !== null && award.target != null && award.target <= stage.target &&
-      stage.actions.every(action => adventureActionDone(data, action)))));
+    ((award.stage === stage.id && (stage.target === null || award.imported || actionsDone))
+      || (stage.target !== null && award.target != null && award.target <= stage.target && actionsDone)));
+}
+
+function adventureActionEntry(data, action) {
+  return data.log.find(entry => entry.occurrence === `action:${action.id}`);
 }
 
 function adventureActionDone(data, action) {
-  return data.log.some(entry => entry.occurrence === `action:${action.id}`);
+  return Boolean(adventureActionEntry(data, action));
 }
 
 function currentAdventureStage(data, goal) {
@@ -210,13 +216,13 @@ function routineDetails(data, routine, day) {
   const sharedId = legacy?.id ?? (routine.rule === 'scale' ? 'daily-weighing' : routine.id);
   const occurrence = routineOccurrence(sharedId, routine.repeat, day);
   const period = routinePeriod(routine.repeat, day);
-  const done = data.log.some(entry => entry.occurrence === occurrence ||
+  const entry = data.log.find(entry => entry.occurrence === occurrence ||
     ((entry.quest === sharedId || entry.quest === routine.id) && entry.day >= period && entry.day <= day));
-  return { occurrence, done, legacy };
+  return { occurrence, entry, legacy };
 }
 
-function recordedQuestDone(data, quest, day = tokyoDay()) {
-  return data.log.some(entry => entry.quest === quest.id && (
+function recordedQuestEntry(data, quest, day = tokyoDay()) {
+  return data.log.find(entry => entry.quest === quest.id && (
     quest.repeat === 'once' || (entry.day >= routinePeriod(quest.repeat, day) && entry.day <= day)
   ));
 }
@@ -234,13 +240,16 @@ function routineReady(data, routine, day) {
   return true;
 }
 
-function awardDailyBonus(data, day, now, fallbackStat) {
-  const occurrence = `bonus:${day}`;
-  if (data.log.some(entry => entry.occurrence === occurrence)) return;
+function completedDailyCount(data, day) {
   const oldDaily = new Set(data.quests.filter(q => q.type === 'side' && q.repeat === 'daily').map(q => q.id));
   const completed = new Set(data.log.filter(entry => entry.day === day && entry.type !== 'main' &&
     ((entry.period ?? (oldDaily.has(entry.quest) ? 'daily' : '')) === 'daily')).map(entry => entry.quest));
-  if (completed.size < 3) return;
+  return completed.size;
+}
+
+function awardDailyBonus(data, day, now, fallbackStat) {
+  const occurrence = `bonus:${day}`;
+  if (data.log.some(entry => entry.occurrence === occurrence) || completedDailyCount(data, day) < 3) return;
   const stat = data.stats.some(item => item.id === fallbackStat) ? fallbackStat : data.stats[0]?.id;
   if (!stat) return;
   data.log.push(adventureLogEntry({ id: 'daily-bonus', name: 'デイリー3件達成ボーナス', stat, xp: 5 },
@@ -253,7 +262,7 @@ function completeAdventureItem(data, goalId, id, day, now, expected = '') {
   const routine = activeAdventureRoutines(data, goal).find(item => item.id === id);
   if (routine) {
     const details = routineDetails(data, routine, day);
-    if (details.done || (expected && expected !== details.occurrence) || !routineReady(data, routine, day)) return false;
+    if (details.entry || (expected && expected !== details.occurrence) || !routineReady(data, routine, day)) return false;
     const entry = adventureLogEntry(details.legacy ?? routine, {
       quest: details.legacy?.id ?? routine.id, occurrence: details.occurrence,
       adventureKind: 'routine', period: routine.repeat, goal: goal.id,

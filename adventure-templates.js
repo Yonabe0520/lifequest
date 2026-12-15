@@ -66,11 +66,11 @@ function createAdventureTemplate(data, template) {
   return { goal, stats };
 }
 
-function adventureRoutineDescription(goal, routine) {
-  if (routine.rule === 'walking') return `設定した運動時間 ${goal.weight?.walkMinutes ?? 20} 分が目安です。`;
-  if (routine.rule === 'calories') {
-    const calories = goal.weight?.calories;
-    return calories ? `自分で設定した目安 ${calories} kcal と、記録を確認します。` : '食事記録で摂取カロリーを確認します。';
-  }
-  return routine.desc;
+function walkingMinutes(goal, routine) {
+  return routine.walkMinutes ?? goal.weight?.walkMinutes ?? 20;
+}
+
+function adventureTaskName(goal, item) {
+  return item.rule === 'walking' && item.name === 'ウォーキングをする'
+    ? `${walkingMinutes(goal, item)}分ウォーキングする` : item.name;
 }

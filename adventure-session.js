@@ -115,7 +115,7 @@ function completeCampaignQuest(button) {
       ?? goal.stages.flatMap(stage => stage.actions).find(item => item.id === button.dataset.id);
     const next = copyAdventureState(state);
     if (!completeAdventureItem(next, goal.id, button.dataset.id, date(), Date.now(), button.dataset.occurrence)) return;
-    questReceipt(state, next, item?.name ?? '中目標を達成', item?.stat ?? goal.stat);
+    questReceipt(state, next, item ? adventureTaskName(goal, item) : '中目標を達成', item?.stat ?? goal.stat);
   });
 }
 
@@ -133,9 +133,45 @@ function recordCampaignWeight(form) {
 }
 
 function canUndoQuestEntry(entry) {
-  if (entry.adventureKind === 'reward') return false;
-  if (entry.adventureKind !== 'action') return true;
-  return !state.adventures.awards.some(award => award.goal === entry.goal && award.stage === entry.stage);
+  return entry.adventureKind !== 'reward';
+}
+
+function undoQuestCompletion(data, id) {
+  const entry = data.log.find(item => item.id === id);
+  if (!entry || !canUndoQuestEntry(entry)) return false;
+  const bonus = `bonus:${entry.day}`;
+  const hadDailyBonus = data.log.some(item => item.occurrence === bonus) && completedDailyCount(data, entry.day) >= 3;
+  data.log = data.log.filter(item => item !== entry);
+
+  if (entry.adventureKind === 'action') {
+    const goal = data.adventures.goals.find(item => item.id === entry.goal);
+    const stage = goal?.stages.find(item => item.id === entry.stage);
+    const actions = stage?.actions ?? (entry.stage ? [] : goal?.actions ?? []);
+    if (actions.some(action => entry.occurrence === `action:${action.id}` && !adventureActionDone(data, action))) {
+      const revoked = data.adventures.awards.filter(award => award.goal === goal.id && !award.imported && (
+        (award.kind === 'stage' && award.stage === stage?.id && stage.target === null)
+        || (award.kind === 'goal' && goal.kind !== 'weight')
+      ));
+      data.adventures.awards = data.adventures.awards.filter(award => !revoked.includes(award));
+      const rewards = new Set(revoked.map(award => `reward:${award.id}`));
+      data.log = data.log.filter(item => !rewards.has(item.occurrence));
+    }
+  }
+  if (hadDailyBonus && completedDailyCount(data, entry.day) < 3) {
+    data.log = data.log.filter(item => item.occurrence !== bonus);
+  }
+  return true;
+}
+
+function undoQuestEntry(id, fromHistory = false) {
+  if (fromHistory && !confirm('この達成記録と獲得経験値を取り消しますか？')) return;
+  questTransaction(() => {
+    const next = copyAdventureState(state);
+    if (!undoQuestCompletion(next, id) || !save(next)) return;
+    state = next;
+    render();
+    toast('達成を取り消しました');
+  });
 }
 
 function addCampaignTemplate(id) {

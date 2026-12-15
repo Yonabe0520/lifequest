@@ -163,7 +163,7 @@ function save(next = state) {
     return false;
   }
 }
-const stat=id=>state.stats.find(s=>s.id===id)||{name:'削除済みステータス',color:'#888888',icon:'star'};const sum=a=>a.reduce((n,x)=>n+x.xp,0);const total=()=>sum(state.log);const sx=id=>sum(state.log.filter(l=>l.stat===id&&!l.playerOnly));const lv=(xp,unit=100)=>1+Math.floor(xp/unit);const bar=(xp,unit,c)=>`<div class="bar" role="progressbar" aria-valuenow="${xp%unit}" aria-valuemax="${unit}" aria-label="レベル進捗"><div style="width:${xp%unit/unit*100}%;background:${color(c)}"></div></div>`;const done=q=>recordedQuestDone(state,q,date());const skipped=q=>state.skips[q.id]===date();const hasSkipped=()=>state.quests.some(q=>q.type==='main'&&!done(q)&&skipped(q));const main=()=>state.quests.find(q=>q.type==='main'&&!done(q)&&!skipped(q));const today=()=>state.log.filter(l=>l.day===date());const repeatName={daily:'毎日',weekly:'毎週',once:'一度だけ'};
+const stat=id=>state.stats.find(s=>s.id===id)||{name:'削除済みステータス',color:'#888888',icon:'star'};const sum=a=>a.reduce((n,x)=>n+x.xp,0);const total=()=>sum(state.log);const sx=id=>sum(state.log.filter(l=>l.stat===id&&!l.playerOnly));const lv=(xp,unit=100)=>1+Math.floor(xp/unit);const bar=(xp,unit,c)=>`<div class="bar" role="progressbar" aria-valuenow="${xp%unit}" aria-valuemax="${unit}" aria-label="レベル進捗"><div style="width:${xp%unit/unit*100}%;background:${color(c)}"></div></div>`;const done=q=>Boolean(recordedQuestEntry(state,q));const skipped=q=>state.skips[q.id]===date();const hasSkipped=()=>state.quests.some(q=>q.type==='main'&&!done(q)&&skipped(q));const main=()=>state.quests.find(q=>q.type==='main'&&!done(q)&&!skipped(q));const today=()=>state.log.filter(l=>l.day===date());const repeatName={daily:'毎日',weekly:'毎週',once:'一度だけ'};
 let hierarchyGoal = "", hierarchyStage = "";
 let state = load(), page = 'home', filter = 'all', timer, modalReturn = null;
 let day = date();
@@ -264,6 +264,7 @@ case 'adventure-item-edit':openAdventureItemEditor(b.dataset.goal,b.dataset.stag
 case 'adventure-bulk':openAdventureBulk(b.dataset.goal,id);break;
 case 'adventure-copy':case 'adventure-delete':mutateAdventureDefinition(a,b);break;
 case 'adventure-complete':completeCampaignQuest(b);break;
+case 'task-undo':undoQuestEntry(id);break;
 case 'adventure-weigh':openAdventureWeigh(b.dataset.goal);break;
 case 'nav':closeSheet();navTo(id);break;case 'filter':filter=id;render();break;case 'add-plan':planEditor();break;case 'edit-plan':planEditor(id);break;case 'select-plan':selectPlan(id);break;case 'undo-weight-goal':undoWeightGoal();break;case 'review-goal':goalReviewForm(id);break;case 'review-goals':{
   const goals = pendingGoals();
@@ -280,7 +281,7 @@ case 'nav':closeSheet();navTo(id);break;case 'filter':filter=id;render();break;c
     if(save(next)){state=next;render();editQuest(copy.id)}
   }
   break;
-}case 'delquest':if(confirm('クエストを削除しますか？')){state.quests=state.quests.filter(q=>q.id!==id);save();closeSheet();render()}break;case 'undo':if(state.log.some(entry=>entry.id===id&&canUndoQuestEntry(entry))&&confirm('この達成記録と獲得経験値を取り消しますか？')){state.log=state.log.filter(l=>l.id!==id);save();render();toast('達成を取り消しました')}break;case 'export':exportData();break;case 'import':document.getElementById('import-file').click();break;case 'reset':if(confirm('全履歴とカスタマイズを削除しますか？ この操作は取り消せません。')){const next=normalizeAdventures(normalizeGoals(seed()), true);if(save(next)){state=next;closeSheet();navTo('home')}}break}});
+}case 'delquest':if(confirm('クエストを削除しますか？')){state.quests=state.quests.filter(q=>q.id!==id);save();closeSheet();render()}break;case 'undo':undoQuestEntry(id,true);break;case 'export':exportData();break;case 'import':document.getElementById('import-file').click();break;case 'reset':if(confirm('全履歴とカスタマイズを削除しますか？ この操作は取り消せません。')){const next=normalizeAdventures(normalizeGoals(seed()), true);if(save(next)){state=next;closeSheet();navTo('home')}}break}});
 document.addEventListener('submit',e=>{if(e.target.id==='hierarchy-short-form'){e.preventDefault();saveHierarchyShort(e.target);return}
 if(e.target.id==='adventure-weigh-form'){e.preventDefault();recordCampaignWeight(e.target);return}
 if(['adventure-goal-form','adventure-stage-form','adventure-item-form','adventure-bulk-form'].includes(e.target.id)){

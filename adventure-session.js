@@ -93,16 +93,20 @@ function completeLegacyQuest(id, expected = '') {
   questTransaction(() => {
     const item = state.quests.find(quest => quest.id === id);
     const day = date();
-    if (!item || done(item) || (item.type === 'main' && main()?.id !== id)) return;
+    if (!item || (item.type === 'main' && main()?.id !== id)) return;
+    const sets = squatSetDetails(state, item, day);
+    const addSet = sets && expected === sets.expected;
     const occurrence = item.repeat === 'once' ? `legacy:${id}:once` : routineOccurrence(id, item.repeat, day);
-    if (expected && expected !== occurrence) { render(); return; }
+    if (!addSet && (done(item) || (expected && expected !== occurrence))) { render(); return; }
     const next = copyAdventureState(state);
     const now = Date.now();
-    next.log.push(adventureLogEntry(item, {
+    const entry = adventureLogEntry(item, {
       quest: item.id, type: item.type, occurrence, period: item.repeat,
-    }, day, now));
+    }, day, now);
+    if (addSet) entry.occurrence = `${occurrence}:set:${entry.id}`;
+    next.log.push(entry);
     if (item.type === 'side') awardDailyBonus(next, day, now, item.stat);
-    questReceipt(state, next, item.name, item.stat);
+    questReceipt(state, next, addSet ? `${item.name} · 今日 ${sets.count + 1}セット` : item.name, item.stat);
   });
 }
 
@@ -137,10 +141,12 @@ function canUndoQuestEntry(entry) {
 }
 
 function undoQuestCompletion(data, id) {
-  const entry = data.log.find(item => item.id === id);
+  const entryIndex = data.log.findIndex(item => item.id === id);
+  const entry = data.log[entryIndex];
   if (!entry || !canUndoQuestEntry(entry)) return false;
   const bonus = `bonus:${entry.day}`;
   const hadDailyBonus = data.log.some(item => item.occurrence === bonus) && completedDailyCount(data, entry.day) >= 3;
+  const laterRewards = new Set(data.log.slice(entryIndex + 1).filter(item => item.adventureKind === 'reward').map(item => item.occurrence));
   data.log = data.log.filter(item => item !== entry);
 
   if (entry.adventureKind === 'action') {
@@ -148,7 +154,7 @@ function undoQuestCompletion(data, id) {
     const stage = goal?.stages.find(item => item.id === entry.stage);
     const actions = stage?.actions ?? (entry.stage ? [] : goal?.actions ?? []);
     if (actions.some(action => entry.occurrence === `action:${action.id}` && !adventureActionDone(data, action))) {
-      const revoked = data.adventures.awards.filter(award => award.goal === goal.id && !award.imported && (
+      const revoked = data.adventures.awards.filter(award => award.goal === goal.id && !award.imported && laterRewards.has(`reward:${award.id}`) && (
         (award.kind === 'stage' && award.stage === stage?.id && stage.target === null)
         || (award.kind === 'goal' && goal.kind !== 'weight')
       ));

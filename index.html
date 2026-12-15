@@ -78,7 +78,7 @@ body { font-size: 16px; }
 
 .adventure-stack { display: grid; gap: 10px; margin: 16px 0; }
 .adventure-row { display: flex; align-items: center; gap: 10px; padding: 10px 0; }
-.adventure-row + .adventure-row, .adventure-item + .adventure-item { border-top: 1px solid var(--line); }
+.adventure-row + .adventure-row { border-top: 1px solid var(--line); }
 .adventure-row .btn { flex-shrink: 0; }
 .adventure-row h3 { overflow-wrap: anywhere; }
 .adventure-block { margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--line); }
@@ -176,6 +176,11 @@ function render() {
   const view = isHome ? adventureHome() : page === 'habits' ? standaloneQuestScreen()
     : isDetail ? hierarchyScreen() : page === 'quests' ? quests() : page === 'history' ? history() : achievements();
   const app = document.getElementById('app');
+  const viewKey = [page, hierarchyGoal, hierarchyStage].join(':');
+  const disclosures = new Map(app.dataset.viewKey === viewKey
+    ? [...app.querySelectorAll('details[data-disclosure]')].map(details => [details.dataset.disclosure, details.open])
+    : []);
+  app.dataset.viewKey = viewKey;
   document.body.className = hierarchy ? 'hierarchy-page' : '';
   app.className = hierarchy ? 'app hierarchy-view' : 'app';
   const settings = `<button class="iconbtn" data-action="settings" aria-label="設定">${I('settings')}</button>`;
@@ -185,12 +190,13 @@ function render() {
   const brand = isHome
     ? `<header><h1 class="brand">Life<b>Quest</b></h1><div class="row"><span class="muted">目標一覧</span>${settings}</div></header>`
     : isDetail ? `<header><button class="hierarchy-back" data-action="${backAction}" data-id="${page === 'habits' ? 'quests' : 'home'}"
-      data-goal="${E(hierarchyGoal)}">‹ ${E(backLabel)}</button><div class="row"><span class="gold">${total()} XP</span>
-      ${goal ? `<button class="ghost" data-action="hierarchy-manage" data-goal="${goal.id}"
-        data-id="${page === 'stage' ? E(hierarchyStage) : ''}">編集</button>` : ''}</div></header>`
+      data-goal="${E(hierarchyGoal)}">‹ ${E(backLabel)}</button><span class="gold">${total()} XP</span></header>`
     : `<header><div><div class="over">REAL LIFE RPG</div><div class="brand">Life<b>Quest</b></div></div><div class="row">
       <span class="muted">${new Date().toLocaleDateString('ja-JP',{timeZone:'Asia/Tokyo',month:'short',day:'numeric',weekday:'short'})}</span>${settings}</div></header>`;
   app.innerHTML = `${brand}${!storageOK ? '<div class="panel danger">端末への保存ができない可能性があります。設定からバックアップしてください。</div>' : ''}${view}`;
+  for (const details of app.querySelectorAll('details[data-disclosure]')) {
+    if (disclosures.has(details.dataset.disclosure)) details.open = disclosures.get(details.dataset.disclosure);
+  }
   const active = isDetail && page !== 'habits' ? 'home' : page === 'habits' ? 'quests' : page;
   document.getElementById('nav').innerHTML = [['home','home','目標一覧'],['quests','quest','クエスト'],['history','chart','成長記録'],['achievements','trophy','実績']].map(([id,icon,name])=>
     `<button data-action="nav" data-id="${id}" class="${active===id?'active':''}" ${active===id?'aria-current="page"':''}>${I(icon)}<span>${name}</span></button>`).join('');
@@ -254,13 +260,13 @@ case 'adventure-template':addCampaignTemplate(id);break;
 case 'adventure-open':openAdventureDetail(b.dataset.goal);break;
 case 'hierarchy-stage':hierarchyGoal=b.dataset.goal;hierarchyStage=id;navTo('stage');break;
 case 'hierarchy-keep':hierarchyGoal=b.dataset.goal;navTo('maintenance');break;
-case 'hierarchy-manage':openHierarchyManagement(b.dataset.goal,id);break;
 case 'hierarchy-check':changeHierarchyCheckpoint(b);break;
 case 'hierarchy-short-edit':openHierarchyShortEditor(b.dataset.goal,b.dataset.stage,id);break;
 case 'hierarchy-short-delete':saveHierarchyShort(b,true);break;
 case 'adventure-goal-edit':openAdventureGoalEditor(b.dataset.goal);break;
-case 'adventure-stage-edit':openAdventureStageEditor(b.dataset.goal,id);break;
-case 'adventure-item-edit':openAdventureItemEditor(b.dataset.goal,b.dataset.stage,id,b.dataset.direct==='true');break;
+case 'adventure-stage-edit':openAdventureStageEditor(b.dataset.goal,id,b.dataset.weightStep==='true');break;
+case 'adventure-item-edit':openAdventureItemEditor(b.dataset.goal,b.dataset.stage,id,b.dataset.direct==='true',b.dataset.repeat,b.dataset.phase);break;
+case 'adventure-linked':openAdventureLinkedEditor(b.dataset.goal,b.dataset.repeat);break;
 case 'adventure-bulk':openAdventureBulk(b.dataset.goal,id);break;
 case 'adventure-copy':case 'adventure-delete':mutateAdventureDefinition(a,b);break;
 case 'adventure-complete':completeCampaignQuest(b);break;
@@ -283,6 +289,7 @@ case 'nav':closeSheet();navTo(id);break;case 'filter':filter=id;render();break;c
   break;
 }case 'delquest':if(confirm('クエストを削除しますか？')){state.quests=state.quests.filter(q=>q.id!==id);save();closeSheet();render()}break;case 'undo':undoQuestEntry(id,true);break;case 'export':exportData();break;case 'import':document.getElementById('import-file').click();break;case 'reset':if(confirm('全履歴とカスタマイズを削除しますか？ この操作は取り消せません。')){const next=normalizeAdventures(normalizeGoals(seed()), true);if(save(next)){state=next;closeSheet();navTo('home')}}break}});
 document.addEventListener('submit',e=>{if(e.target.id==='hierarchy-short-form'){e.preventDefault();saveHierarchyShort(e.target);return}
+if(e.target.id==='adventure-linked-form'){e.preventDefault();saveAdventureLinks(e.target);return}
 if(e.target.id==='adventure-weigh-form'){e.preventDefault();recordCampaignWeight(e.target);return}
 if(['adventure-goal-form','adventure-stage-form','adventure-item-form','adventure-bulk-form'].includes(e.target.id)){
   e.preventDefault();saveAdventureEditor(e.target);return
@@ -291,7 +298,9 @@ if(e.target.id==='plan-form'){e.preventDefault();savePlan(e.target);return}
 if(e.target.id==='weight-entry-form'){e.preventDefault();recordWeight(e.target);return}
 if(e.target.id==='weight-target-form'){e.preventDefault();setWeightTarget(e.target);return}
 if(e.target.id==='goal-review-form'){e.preventDefault();saveGoalReview(e.target);return}if(!['quest-form','stat-form'].includes(e.target.id))return;e.preventDefault();let f=e.target,d=new FormData(f),id=f.dataset.id,name=String(d.get('name')).trim();if(!name){toast('名前を入力してください。',false);return}const maxName=f.id==='stat-form'?25:80;if(name.length>maxName){toast(`名前は${maxName}文字以内で入力してください。`,false);return}if(f.id==='stat-form'){let v={name,color:color(d.get('color')),icon:d.get('icon')},s=state.stats.find(s=>s.id===id);if(s)Object.assign(s,v);else state.stats.push({id:uid(),...v});const saved=save();render();statEditor();if(saved)toast('ステータスを保存しました')}else{let xp=Number(d.get('xp'));if(!Number.isInteger(xp)||xp<1||xp>10000)return;let v={name,desc:String(d.get('desc')).trim(),type:d.get('type'),repeat:d.get('repeat'),stat:d.get('stat'),xp},q=state.quests.find(q=>q.id===id);if(q)Object.assign(q,v);else state.quests.push({id:uid(),...v});const saved=save();closeSheet();render();if(saved)toast('クエストを保存しました')}});
-document.addEventListener('change',async e=>{let t=e.target;if(t.id==='adventure-title'){setAdventureTitle(t.value);return}if(t.dataset.setting){state.settings[t.dataset.setting]=t.type==='checkbox'?t.checked:t.value;save()}if(t.id==='import-file'&&t.files[0]){try{let s=validate(JSON.parse(await t.files[0].text()));s.starter=s.starter||'restored';if(confirm('現在のデータをバックアップの内容で置き換えますか？')){if(save(s)){state=s;closeSheet();navTo('home');toast('データを復元しました')}}}catch(err){toast('復元できません：'+err.message,false)}t.value=''}});document.addEventListener('keydown',e=>{if(e.key==='Escape')closeSheet()});document.addEventListener('visibilitychange',()=>{if(!document.hidden&&day!==date())render()});window.addEventListener('storage', event => {
+document.addEventListener('change',async e=>{let t=e.target;
+if(t.form?.id==='adventure-item-form' && ['repeat','phase'].includes(t.name)){updateAdventureTaskDestination(t.form);return}
+if(t.id==='adventure-title'){setAdventureTitle(t.value);return}if(t.dataset.setting){state.settings[t.dataset.setting]=t.type==='checkbox'?t.checked:t.value;save()}if(t.id==='import-file'&&t.files[0]){try{let s=validate(JSON.parse(await t.files[0].text()));s.starter=s.starter||'restored';if(confirm('現在のデータをバックアップの内容で置き換えますか？')){if(save(s)){state=s;closeSheet();navTo('home');toast('データを復元しました')}}}catch(err){toast('復元できません：'+err.message,false)}t.value=''}});document.addEventListener('keydown',e=>{if(e.key==='Escape')closeSheet()});document.addEventListener('visibilitychange',()=>{if(!document.hidden&&day!==date())render()});window.addEventListener('storage', event => {
   if (event.key !== key || !event.newValue) return;
   try { state = validate(JSON.parse(event.newValue)); render(); } catch {}
 });

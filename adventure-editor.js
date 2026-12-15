@@ -1,7 +1,8 @@
 'use strict';
 
 const adventurePriorities = [[1, '高'], [2, '標準'], [3, '低']];
-const adventureRepeats = [['daily', '毎日'], ['weekly', '毎週']];
+const adventureRepeats = [['daily', '毎日 · 今日のタスク'], ['weekly', '毎週 · 今週のタスク']];
+const taskPhases = [['both', '攻略中とクリア後'], ['growth', '攻略中だけ'], ['keep', 'クリア後の維持だけ']];
 
 function adventureOptions(options, selected) {
   return options.map(([value, name]) =>
@@ -39,7 +40,7 @@ function openAdventureGoalEditor(id) {
     return;
   }
   const weight = goal?.weight;
-  openSheet(goal ? '大目標を編集' : '大目標を作成', `
+  openSheet(goal ? (weight ? '体重目標の設定' : '目標の設定') : '大目標を作成', `
     <form id="adventure-goal-form" data-goal="${E(id)}" class="goal-form">
       ${adventureField('name', '大目標の名前', goal?.name, 'required maxlength="100"')}
       ${adventureField('long', '長期目標（任意）', goal?.long, 'maxlength="100"')}
@@ -48,64 +49,81 @@ function openAdventureGoalEditor(id) {
       ${weight ? `<div class="grid2">
         ${adventureField('start', '開始体重（kg）', weight.start, 'type="number" inputmode="decimal" min="1" max="999.9" step="0.1"')}
         ${adventureField('target', '目標体重（kg）', weight.target, 'type="number" inputmode="decimal" min="1" max="999.9" step="0.1" required')}
-        ${adventureField('step', '中目標の間隔（kg）', weight.step, 'type="number" inputmode="decimal" min="0.1" max="999.9" step="0.1" required')}
-        ${adventureField('minutes', '運動時間の目安（分）', weight.walkMinutes, 'type="number" min="1" max="720" required')}
+        ${adventureField('step', '短期目標の間隔（kg）', weight.step, 'type="number" inputmode="decimal" min="0.1" max="999.9" step="0.1" required')}
+        ${adventureField('minutes', 'ウォーキングの初期値（分）', weight.walkMinutes, 'type="number" min="1" max="720" required')}
         </div>${adventureField('middle', '中期目標（kg、カンマ区切り）', weight.middle.join(', '), 'placeholder="例：75, 70"')}
         ${adventureField('calories', '摂取カロリーの目安（任意、kcal）', weight.calories, 'type="number" min="500" max="10000"')}` : ''}
-      <details class="weight-section"><summary>既存のサブクエストを関連付ける</summary>
-        ${state.quests.filter(item => item.type === 'side').map(item => `<label class="goal-choice">
-          <input type="checkbox" name="linked" value="${E(item.id)}" ${goal?.linked?.includes(item.id) ? 'checked' : ''}>${E(item.name)}</label>`).join('')}
-      </details>
-      <button class="btn primary wide" type="submit">大目標を保存</button>
-    </form>`);
+      <button class="btn primary wide" type="submit">目標を保存</button>
+    </form>${goal ? adventureTools(goal,goal.id) : ''}`);
 }
 
-function openAdventureStageEditor(goalId, id) {
+function openAdventureStageEditor(goalId, id, weightStep = false) {
   const goal = findAdventure(goalId);
   if (!goal) return;
   const stage = goal.stages.find(item => item.id === id);
+  const numeric = stage?.target != null || (goal.weight && weightStep);
   const protectedStep = stage?.target != null && (stageCleared(state, goal, stage) || middleWeightTargets(goal.weight).includes(stage.target));
-  openSheet(stage ? '中目標を編集' : '中目標を追加', `
+  const title = numeric ? (stage ? '体重ステージの設定' : '短期の体重目標を追加') : stage ? '中目標の設定' : '中目標を追加';
+  openSheet(title, `
     <form id="adventure-stage-form" data-goal="${goal.id}" data-item="${E(id)}" class="goal-form">
-      ${adventureField('name', '中目標の名前', stage?.name, 'required maxlength="100"')}
+      ${adventureField('name', numeric && !stage ? '名前（任意）' : '中目標の名前', stage?.name, numeric && !stage ? 'maxlength="100"' : 'required maxlength="100"')}
       ${adventureField('due', '期限（任意）', stage?.due, 'type="date"')}
       ${adventureSelect('priority', '優先度', adventurePriorities, stage?.priority ?? 2)}
-      ${goal.weight && !protectedStep
-        ? adventureField('target', '体重の短期目標（kg、任意）', stage?.target, 'type="number" min="1" max="999.9" step="0.1" inputmode="decimal"')
-        : stage?.target != null ? `<p class="muted">体重の条件 ${stage.target} kg（中期・最終目標は大目標の設定から変更）</p>` : ''}
-      <button class="btn primary wide" type="submit">中目標を保存</button>
-    </form>`);
+      ${numeric && !protectedStep
+        ? adventureField('target', '短期目標（kg）', stage?.target, 'type="number" min="1" max="999.9" step="0.1" inputmode="decimal" required')
+        : numeric ? `<p class="muted">体重の条件 ${stage.target} kg（中期・最終目標は「体重目標の設定」から変更）</p>` : ''}
+      <button class="btn primary wide" type="submit">目標を保存</button>
+    </form>${stage ? adventureTools(goal,stage.id,stage.id,false,{ copy: !numeric,
+      remove: !numeric || !middleWeightTargets(goal.weight).includes(stage.target) }) : ''}`);
 }
 
-function openAdventureItemEditor(goalId, stageId, id, direct = false) {
+function openAdventureItemEditor(goalId, stageId, id, direct = false, repeat = 'daily', phase = 'growth') {
   const goal = findAdventure(goalId);
   if (!goal) return;
   const stage = goal.stages.find(item => item.id === stageId);
   const item = (stage?.actions ?? (direct ? goal.actions : goal.routines)).find(item => item.id === id);
+  const oneTime = Boolean(stage || direct);
+  const destination = taskListNames[oneTime ? 'once' : item?.repeat ?? repeat];
+  const taskPhase = item?.phase ?? (phase === 'growth' && adventurePhase(state,goal) === phase ? 'both' : phase);
   const walking = item?.rule === 'walking';
   const defaultMinutes = goal.weight?.walkMinutes ?? 20;
-  openSheet(item ? `${adventureTaskName(goal, item)} · 編集` : stage || direct ? 'アクションを追加' : 'ルーティンを追加', `
+  const linked = item && legacyRoutine(state,item);
+  const offerLinked = !item && !stage && (direct || adventurePhase(state,goal) === phase);
+  openSheet(item ? `${adventureTaskName(goal, item)} · 編集` : `${destination}を追加`, `
     <form id="adventure-item-form" data-goal="${goal.id}" data-stage="${E(stageId)}" data-direct="${direct}" data-item="${E(id)}" class="goal-form">
-      ${adventureField('name', 'クエスト名', item?.name, 'required maxlength="100"')}
+      <p class="muted">${E(stage?.name ?? goal.name)} › <span data-task-destination>${destination}${oneTime ? '' : taskPhaseNote(taskPhase)}</span></p>
+      ${offerLinked ? adventureButton('adventure-linked','既存のタスクから選ぶ',goal.id,'',`data-repeat="${E(repeat)}"`) : ''}
+      ${adventureField('name', 'タスク名', item?.name, 'required maxlength="100"')}
       ${walking ? `${adventureField('minutes', 'ウォーキング時間（分）', item.walkMinutes,
         `type="number" min="1" max="720" inputmode="numeric" placeholder="${defaultMinutes}" aria-describedby="adv-minutes-help"`)}
         <p id="adv-minutes-help" class="muted">空欄の場合は大目標の設定（${defaultMinutes}分）を使います。</p>` : ''}
       ${adventureField('desc', '説明（任意）', item?.desc, 'maxlength="300"')}
-      ${adventureSelect('stat', 'XPの分野', state.stats.map(item => [item.id, item.name]), item?.stat ?? goal.stat)}
-      ${adventureField('xp', 'XP', item?.xp ?? 10, 'type="number" min="1" max="100" required')}
-      ${adventureSelect('priority', '優先度', adventurePriorities, item?.priority ?? 2)}
-      ${stage || direct ? adventureField('due', '期限（任意）', item?.due, 'type="date"')
-        : adventureSelect('repeat', '周期', adventureRepeats, item?.repeat)
-          + adventureSelect('phase', '発生するフェーズ', Object.entries(adventurePhases), item?.phase ?? 'both')}
-      ${item?.legacy ? '<p class="muted">従来の同じクエストと達成・XPを共有します。共有中の配点はクエスト一覧で編集できます。</p>' : ''}
-      <button class="btn primary wide" type="submit">クエストを保存</button>
-    </form>`);
+      ${linked ? `<p class="muted">XPは既存の「${E(linked.name)}」と共通（+${linked.xp} XP）です。</p>`
+        : adventureSelect('stat', 'XPの分野', state.stats.map(item => [item.id, item.name]), item?.stat ?? goal.stat)
+          + adventureField('xp', 'XP', item?.xp ?? 10, 'type="number" min="1" max="100" required')}
+      ${oneTime ? adventureField('due', '期限（任意）', item?.due, 'type="date"')
+        : adventureSelect('repeat', '繰り返し', adventureRepeats, item?.repeat ?? repeat)
+          + adventureSelect('phase', '表示する時期', taskPhases, taskPhase)}
+      <button class="btn primary wide" type="submit">タスクを保存</button>
+    </form>
+    ${linked ? `<button type="button" class="btn wide" data-action="editquest" data-id="${E(linked.id)}">共通のXPを編集</button>` : ''}
+    ${item ? adventureTools(goal,item.id,stageId,direct) : stage
+      ? adventureButton('adventure-bulk','複数のタスクをまとめて追加',goal.id,stage.id) : ''}`);
+}
+
+function taskPhaseNote(phase) {
+  return phase === 'keep' ? '（クリア後）' : phase === 'growth' ? '（攻略中）' : '';
+}
+
+function updateAdventureTaskDestination(form) {
+  const { repeat, phase } = form.elements;
+  form.querySelector('[data-task-destination]').textContent = taskListNames[repeat.value] + taskPhaseNote(phase.value);
 }
 
 function openAdventureBulk(goalId, stageId) {
   const goal = findAdventure(goalId);
   if (!goal?.stages.some(stage => stage.id === stageId)) return;
-  openSheet('アクションを一括追加', `
+  openSheet('タスクをまとめて追加', `
     <form id="adventure-bulk-form" data-goal="${goalId}" data-stage="${stageId}" class="goal-form">
       <div class="field"><label for="adventure-bulk">1行に1件ずつ入力</label>
         <textarea id="adventure-bulk" name="actions" rows="6" required maxlength="12000"
@@ -133,14 +151,15 @@ function saveAdventureDefinition(goal, stats = state.stats, reconcile = true) {
 function saveAdventureEditor(form) {
   const data = new FormData(form);
   const goal = findAdventure(form.dataset.goal);
-  const name = questText(data.get('name'));
+  const targetWeight = form.id === 'adventure-stage-form' && data.has('target') ? storedWeight(Number(data.get('target'))) : null;
+  const name = questText(data.get('name')) || (targetWeight !== null ? `${targetWeight.toFixed(1)} kgに到達する` : '');
   const day = storedGoalDate(data.get('due'));
   const itemId = form.dataset.item;
   if (form.id === 'adventure-bulk-form') {
     if (!goal) return;
     const names = [...new Set(String(data.get('actions')).split(/\r?\n/).map(line =>
       questText(line.replace(/^\s*(?:[-*・]|\d+[.)])\s*/, ''))).filter(Boolean))];
-    if (!names.length) return toast('アクションを1行以上入力してください。', false);
+    if (!names.length) return toast('タスクを1行以上入力してください。', false);
     const stages = goal.stages.map(stage => stage.id === form.dataset.stage ? {
       ...stage, actions: [...stage.actions, ...names.filter(name => !stage.actions.some(item => item.name === name))
         .map(name => makeAdventureItem({ name }, goal.stat))],
@@ -155,7 +174,7 @@ function saveAdventureEditor(form) {
     if (!state.stats.some(item => item.id === stat)) return;
     const result = { id: makeAdventureId(), kind: 'general', template: '', stages: [], routines: [],
       actions: [], checkpoints: [], weight: null, ...goal,
-      name, long: questText(data.get('long')), due: day, stat, linked: data.getAll('linked') };
+      name, long: questText(data.get('long')), due: day, stat, linked: goal?.linked ?? [] };
     if (goal?.weight) {
       const config = {
         start: data.get('start') ? storedWeight(Number(data.get('start'))) : null,
@@ -188,7 +207,7 @@ function saveAdventureEditor(form) {
   if (!goal) return;
   if (form.id === 'adventure-stage-form') {
     const previous = goal.stages.find(item => item.id === itemId);
-    const target = data.has('target') ? storedWeight(Number(data.get('target'))) : previous?.target ?? null;
+    const target = data.has('target') ? targetWeight : previous?.target ?? null;
     if (target !== null && (target < goal.weight.target || (goal.weight.start !== null && target >= goal.weight.start)
         || goal.stages.some(item => item.id !== itemId && item.target === target))) {
       toast('同じ体重の目標があるか、設定範囲外です。', false);
@@ -206,16 +225,17 @@ function saveAdventureEditor(form) {
     saveAdventureDefinition({ ...goal, weight, stages });
     return;
   }
-  if (!state.stats.some(item => item.id === stat)) return;
   const stage = goal.stages.find(item => item.id === form.dataset.stage);
   const direct = form.dataset.direct === 'true';
   const list = stage?.actions ?? (direct ? goal.actions : goal.routines);
   const previous = list.find(item => item.id === itemId);
+  const xpStat = stat ?? previous?.stat;
+  if (!state.stats.some(item => item.id === xpStat)) return;
   const item = makeAdventureItem({
-    ...previous, name, stat, desc: data.get('desc'), xp: Number(data.get('xp')), due: day, priority,
+    ...previous, name, stat: xpStat, desc: data.get('desc'), xp: data.has('xp') ? Number(data.get('xp')) : previous?.xp, due: day,
     ...(stage || direct ? {} : { repeat: data.get('repeat'), phase: data.get('phase') }),
     ...(previous?.rule === 'walking' ? { walkMinutes: Number(data.get('minutes')) } : {}),
-  }, stat);
+  }, xpStat);
   const updated = previous ? list.map(entry => entry.id === itemId ? item : entry) : [...list, item];
   saveAdventureDefinition(stage ? { ...goal, stages: goal.stages.map(entry =>
     entry.id === stage.id ? { ...stage, actions: updated } : entry) } : direct ? { ...goal, actions: updated } : { ...goal, routines: updated });
@@ -271,35 +291,31 @@ function mutateAdventureDefinition(action, button) {
   }
 }
 
-function openHierarchyManagement(goalId, stageId = '') {
+function availableLinkedTasks(goal, repeat) {
+  const shared = new Set(goal.routines.map(item => legacyRoutine(state,item)?.id));
+  return state.quests.filter(item => item.type === 'side' && item.repeat === repeat && !shared.has(item.id));
+}
+
+function openAdventureLinkedEditor(goalId, repeat) {
   const goal = findAdventure(goalId);
+  if (!goal || !Object.hasOwn(taskListNames, repeat)) return;
+  const items = availableLinkedTasks(goal,repeat);
+  openSheet('既存のタスクから選ぶ', `
+    <form id="adventure-linked-form" data-goal="${E(goalId)}" data-repeat="${E(repeat)}" class="goal-form">
+      <p class="muted">${E(goal.name)} › ${taskListNames[repeat]}。元のタスクと達成・XPを共有します。</p>
+      ${items.map(item => `<label class="goal-choice">
+        <input type="checkbox" name="linked" value="${E(item.id)}" ${goal.linked.includes(item.id) ? 'checked' : ''}>${E(item.name)}</label>`).join('')
+        || '<p class="muted">この周期で表示できる既存のタスクはありません。</p>'}
+      <button class="btn primary wide" type="submit">表示するタスクを保存</button>
+    </form>`);
+}
+
+function saveAdventureLinks(form) {
+  const goal = findAdventure(form.dataset.goal);
   if (!goal) return;
-  const stage = goal.stages.find(item => item.id === stageId);
-  const buttons = stage ? `${adventureButton('adventure-stage-edit','中目標を編集',goalId,stage.id)}
-    ${adventureButton('adventure-item-edit','アクションを追加',goalId,'',`data-stage="${stage.id}"`)}
-    ${adventureButton('adventure-bulk','一括追加',goalId,stage.id)}` :
-    `${adventureButton('adventure-goal-edit','大目標を編集',goalId)}
-    ${adventureButton('adventure-stage-edit','中目標を追加',goalId)}
-    ${adventureButton('adventure-item-edit','アクションを追加',goalId,'','data-direct="true"')}
-    ${adventureButton('adventure-item-edit','ルーティンを追加',goalId)}`;
-  const checkpoints = goalCheckpoints(goal, stage);
-  const items = (list, direct = false) => list.map(item => `<div class="adventure-item">
-    <strong>${E(adventureTaskName(goal, item))}</strong><div class="adventure-tools">
-      ${adventureButton('adventure-item-edit','編集',goalId,item.id,`data-stage="${E(stage?.id)}" data-direct="${direct}"`)}
-      ${adventureTools(goal,item.id,stage?.id,direct)}
-    </div></div>`).join('');
-  openSheet(stage ? stage.name + 'の編集' : goal.name + 'の編集', `
-    <div class="adventure-tools">${buttons}${adventureButton('hierarchy-short-edit','短期目標を追加',goalId,'',`data-stage="${E(stage?.id)}"`)}</div>
-    ${checkpoints.length ? `<h3>短期目標</h3>${checkpoints.map(item => `<div class="adventure-row">
-      <strong class="grow">${E(item.name)}</strong>${adventureButton('hierarchy-short-edit','編集',goalId,item.id,`data-stage="${E(stage?.id)}"`)}</div>`).join('')}` : ''}
-    ${items(stage?.actions ?? goal.actions, !stage)}
-    ${stage ? adventureTools(goal,stage.id,stage.id) : `
-      ${items(goal.routines)}
-      <h3>中目標・体重ステージ</h3>
-      ${goal.stages.map(item => `<div class="adventure-item"><strong>${E(item.name)}</strong>
-        <div class="adventure-tools">${adventureButton('hierarchy-manage','編集',goalId,item.id)}</div></div>`).join('')}
-      ${adventureTools(goal,goal.id)}`}
-  `);
+  const available = new Set(availableLinkedTasks(goal, form.dataset.repeat).map(item => item.id));
+  const selected = new FormData(form).getAll('linked').filter(id => available.has(id));
+  saveAdventureDefinition({ ...goal, linked: [...goal.linked.filter(id => !available.has(id)), ...selected] }, state.stats, false);
 }
 
 function openHierarchyShortEditor(goalId,stageId,id) {
@@ -307,8 +323,8 @@ function openHierarchyShortEditor(goalId,stageId,id) {
   if (!goal) return;
   const stage = goal.stages.find(item => item.id === stageId);
   const item = goalCheckpoints(goal,stage).find(entry => entry.id === id);
-  openSheet('短期目標', `<form id="hierarchy-short-form" data-goal="${E(goalId)}" data-stage="${E(stageId)}" data-id="${E(id)}" class="goal-form">
-    ${adventureField('name','短期目標の名前',item?.name,'maxlength="100" required')}
+  openSheet('短期チェック項目', `<form id="hierarchy-short-form" data-goal="${E(goalId)}" data-stage="${E(stageId)}" data-id="${E(id)}" class="goal-form">
+    ${adventureField('name','項目名',item?.name,'maxlength="100" required')}
     <button type="submit" class="btn primary wide">保存する</button>
   </form>${item ? adventureButton('hierarchy-short-delete','削除',goalId,id,`data-stage="${E(stageId)}"`) : ''}`);
 }
@@ -321,7 +337,7 @@ function saveHierarchyShort(source, remove = false) {
   const entry = items.find(item => item.id === source.dataset.id);
   const name = remove ? '' : questText(new FormData(source).get('name'));
   if (!remove && !name) return;
-  if (remove && (!entry || !confirm('この短期目標を削除しますか？'))) return;
+  if (remove && (!entry || !confirm('このチェック項目を削除しますか？'))) return;
   const checkpoints = remove ? items.filter(item => item !== entry) : entry
     ? items.map(item => item === entry ? { ...item, name } : item)
     : [...items,{ id: makeAdventureId(), name, done: false }];

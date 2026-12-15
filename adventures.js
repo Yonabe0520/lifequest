@@ -121,7 +121,7 @@ function adventurePhase(data, goal) {
 function stageCleared(data, goal, stage) {
   const actionsDone = stage.actions.every(action => adventureActionDone(data, action));
   return data.adventures.awards.some(award => award.goal === goal.id && award.kind === 'stage' &&
-    ((award.stage === stage.id && (stage.target === null || award.imported || actionsDone))
+    ((award.stage === stage.id && (award.imported || actionsDone))
       || (stage.target !== null && award.target != null && award.target <= stage.target && actionsDone)));
 }
 
@@ -225,6 +225,13 @@ function recordedQuestEntry(data, quest, day = tokyoDay()) {
   return data.log.find(entry => entry.quest === quest.id && (
     quest.repeat === 'once' || (entry.day >= routinePeriod(quest.repeat, day) && entry.day <= day)
   ));
+}
+
+function squatSetDetails(data, quest, day) {
+  if (quest.id !== 'bodyweight-squat' || quest.type !== 'side' || quest.repeat !== 'daily') return null;
+  const entries = data.log.filter(entry => entry.quest === quest.id && entry.day === day);
+  const last = entries.at(-1);
+  return { count: entries.length, last, expected: `${routineOccurrence(quest.id, 'daily', day)}:${last?.id ?? ''}` };
 }
 
 function trainingDays(data, day) {

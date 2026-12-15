@@ -64,14 +64,14 @@ function questReceipt(previous, next, label, statId, backTo = '') {
   closeSheet();
   render();
   if (!hasResult) {
-    if (backTo) openAdventureDetail(backTo);
+    if (backTo && page !== 'goal') openAdventureDetail(backTo);
     toast(label);
     return;
   }
   play();
   const nextLevel = newLevel > oldLevel || newStat > oldStat;
   const clear = awards.some(award => award.kind === 'goal') ? '大目標クリア · 維持フェーズへ'
-    : awards.length ? '中目標クリア' : nextLevel ? 'LEVEL UP!' : 'QUEST CLEAR!';
+    : awards.length ? (awards.some(award => award.target != null) ? '短期目標クリア' : '中目標クリア') : nextLevel ? 'LEVEL UP!' : 'QUEST CLEAR!';
   if (state.settings.effect === 'off') return;
   if (state.settings.effect === 'simple') {
     toast(`${label}${xp ? ` · +${xp} XP` : ''}${awards.length || nextLevel ? ` · ${clear}` : ''}`);
@@ -111,7 +111,8 @@ function completeCampaignQuest(button) {
     const goal = findAdventure(button.dataset.goal);
     if (!goal) return;
     const item = goal.routines.find(item => item.id === button.dataset.id)
-      ?? currentAdventureStage(state, goal)?.actions.find(item => item.id === button.dataset.id);
+      ?? goal.actions.find(item => item.id === button.dataset.id)
+      ?? goal.stages.flatMap(stage => stage.actions).find(item => item.id === button.dataset.id);
     const next = copyAdventureState(state);
     if (!completeAdventureItem(next, goal.id, button.dataset.id, date(), Date.now(), button.dataset.occurrence)) return;
     questReceipt(state, next, item?.name ?? '中目標を達成', item?.stat ?? goal.stat);

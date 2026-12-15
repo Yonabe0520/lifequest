@@ -1,11 +1,11 @@
 'use strict';
 
 const cleaningStages = [
-  ['リビングの掃除完了', '燃えるゴミをまとめる', '床にある物を片づける', 'ルンバを動かす', 'テーブルを拭く'],
-  ['キッチンの掃除完了', 'シンクを空ける', '作業台を拭く'],
-  ['デスクの整理完了', '机の上の物を戻す', '机を拭く'],
-  ['トイレの掃除完了', '便器を掃除する', '床を拭く'],
-  ['寝室の掃除完了', '床の物を片づける', '寝具を整える'],
+  ['リビングをきれいにする', '燃えるゴミをまとめる', '床にある物を片づける', 'ルンバを動かす', 'テーブルを拭く'],
+  ['キッチンをきれいにする', 'シンクを空ける', '作業台を拭く'],
+  ['デスクをきれいにする', '机の上の物を戻す', '机を拭く'],
+  ['トイレをきれいにする', '便器を掃除する', '床を拭く'],
+  ['寝室をきれいにする', '床の物を片づける', '寝具を整える'],
 ];
 
 function makeAdventureId() {
@@ -14,21 +14,6 @@ function makeAdventureId() {
 
 function makeAdventureItem(fields, stat) {
   return adventureItem({ id: makeAdventureId(), ...fields }, stat);
-}
-
-function makeWeightStages(config, existing = [], cleared = []) {
-  const start = Math.round(config.start * 10);
-  const end = Math.round(config.target * 10);
-  const step = Math.round(config.step * 10);
-  const targets = [];
-  for (let value = start - step; value > end; value -= step) targets.push(value / 10);
-  targets.push(end / 10);
-  const retained = existing.filter(stage => cleared.includes(stage.id));
-  const open = targets.filter(target => !retained.some(stage => stage.target === target));
-  return [...retained, ...open.map((target, index) => existing.find(stage => stage.target === target) || {
-    id: makeAdventureId(), name: `Stage ${retained.length + index + 1} · ${target} kg到達`,
-    target, due: null, priority: 2, actions: [],
-  }), ...existing.filter(stage => stage.target === null && !cleared.includes(stage.id))];
 }
 
 function createAdventureTemplate(data, template) {
@@ -43,21 +28,22 @@ function createAdventureTemplate(data, template) {
   };
   const stat = cleaning ? pick('life', 'life') : pick('exercise', 'strength');
   const goal = {
-    id: makeAdventureId(), name: cleaning ? '快適な住環境を手に入れる' : '理想の体を手に入れる',
+    id: makeAdventureId(), name: cleaning ? '住環境' : 'ダイエット',
+    long: cleaning ? 'きれいな住環境を維持する' : '',
     kind: cleaning ? 'general' : 'weight', template: cleaning ? 'cleaning' : '', stat, due: null,
-    weight: cleaning ? null : { start: 77, target: 65, step: 2, calories: null, walkMinutes: 20 },
-    stages: [], routines: [],
+    weight: cleaning ? null : { start: 78, target: 65, step: 0.5, middle: [75, 70], excluded: [], calories: null, walkMinutes: 20 },
+    stages: [], routines: [], actions: [], checkpoints: [], linked: [],
   };
   const routine = (name, repeat, phase, statId, options = {}) =>
     makeAdventureItem({ name, repeat, phase, stat: statId, ...options }, statId);
   if (cleaning) {
     goal.stages = cleaningStages.map(([name, ...actions]) => ({
-      id: makeAdventureId(), name, due: null, priority: 2, target: null,
+      id: makeAdventureId(), name, due: null, priority: 2, target: null, custom: false, checkpoints: [],
       actions: actions.map(action => makeAdventureItem({ name: action }, stat)),
     }));
     goal.routines = [
-      ...['ルンバを動かす', '食器を洗う', 'デスクの上を片づける'].map(name => routine(name, 'daily', 'keep', stat)),
-      ...['トイレを掃除する', '洗面台を掃除する', 'シーツを交換する', 'キッチンを念入りに掃除する']
+      ...['ルンバを動かす', '食器を洗う', 'デスクを片づける'].map(name => routine(name, 'daily', 'keep', stat)),
+      ...['トイレを掃除する', 'シーツを交換する', 'キッチンを掃除する']
         .map(name => routine(name, 'weekly', 'keep', stat)),
     ];
   } else {

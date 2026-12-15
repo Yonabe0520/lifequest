@@ -54,29 +54,35 @@ function uniqueRecords(items, normalize) {
     .map(normalize).filter(item => item.id && item.name && !seen.has(item.id) && seen.add(item.id));
 }
 
-function normalizeAdventures(data) {
+function normalizeAdventures(data, fresh = false) {
   const saved = data.adventures ?? {};
   const goals = uniqueRecords(saved.goals, raw => {
     const stat = questText(raw.stat);
     const config = raw.weight ?? {};
-    const start = storedWeight(config.start) ?? 77;
+    const start = config.start === null ? null : storedWeight(config.start) ?? 78;
     const target = storedWeight(config.target) ?? 65;
     return {
-      id: itemId(raw.id), name: questText(raw.name), stat,
+      id: itemId(raw.id), name: questText(raw.name), stat, long: questText(raw.long),
+      actions: uniqueRecords(raw.actions, item => adventureItem(item, stat)),
+      checkpoints: normalizeCheckpoints(raw.checkpoints),
+      linked: Array.isArray(raw.linked) ? [...new Set(raw.linked.filter(id => typeof id === 'string'))] : [],
       kind: raw.kind === 'weight' ? 'weight' : 'general',
       template: raw.template === 'cleaning' ? 'cleaning' : '',
       due: storedGoalDate(raw.due),
       stages: uniqueRecords(raw.stages, stage => ({
         id: itemId(stage.id), name: questText(stage.name), due: storedGoalDate(stage.due),
         priority: boundedNumber(stage.priority, 2, 1, 3),
-        target: storedWeight(stage.target),
+        target: storedWeight(stage.target), custom: stage.custom === true,
+        checkpoints: normalizeCheckpoints(stage.checkpoints),
         actions: uniqueRecords(stage.actions, action => adventureItem(action, stat)),
       })),
       routines: uniqueRecords(raw.routines, routine => adventureItem(routine, stat))
         .filter(routine => routine.repeat),
       weight: raw.kind === 'weight' ? {
-        start: start > target ? start : 77, target: start > target ? target : 65,
-        step: storedWeight(config.step, 0.1) ?? 2,
+        start: start !== null && start > target ? start : null, target,
+        step: storedWeight(config.step, 0.1) ?? 0.5,
+        middle: weightTargets(config.middle ?? [75, 70]),
+        excluded: weightTargets(config.excluded),
         calories: boundedNumber(config.calories, null, 500, 10000),
         walkMinutes: boundedNumber(config.walkMinutes, 20, 1, 720),
       } : null,
@@ -84,15 +90,17 @@ function normalizeAdventures(data) {
   });
   const legacyWeights = Object.fromEntries((data.mainGoals?.weight?.checkpoints ?? [])
     .map(record => [record.end.day, record.end.weight]));
-  const weights = Object.fromEntries(Object.entries(saved.weights ?? legacyWeights).filter(([day, value]) =>
+  const weights = Object.fromEntries(Object.entries({ ...legacyWeights, ...saved.weights }).filter(([day, value]) =>
     storedGoalDate(day) && storedWeight(value) !== null));
   const awards = uniqueRecords(saved.awards, award => ({
     id: typeof award.id === 'string' && /^[a-z0-9-]{1,250}$/i.test(award.id) ? award.id : '', name: questText(award.name), goal: itemId(award.goal),
     stage: itemId(award.stage), day: storedGoalDate(award.day),
     kind: award.kind === 'goal' ? 'goal' : 'stage',
-    ...(storedWeight(award.average) !== null ? { average: award.average } : {}),
+    ...(storedWeight(award.target) !== null ? { target: award.target } : {}),
+    ...(award.imported === true ? { imported: true } : {}),
+    ...(boundedNumber(award.average, null, 1, 999.9) !== null ? { average: award.average } : {}),
   }));
-  data.adventures = { goals, weights, awards, title: questText(saved.title, 30) };
+  data.adventures = { goals, weights, awards, hierarchy: saved.hierarchy, title: questText(saved.title, 30) };
   const occurrences = new Set();
   data.log = data.log.filter(entry => {
     if (typeof entry.occurrence !== 'string') return true;
@@ -100,16 +108,19 @@ function normalizeAdventures(data) {
     occurrences.add(entry.occurrence);
     return true;
   });
-  return data;
+  return upgradeHierarchy(data, fresh);
 }
 
 function adventurePhase(data, goal) {
   return data.adventures.awards.some(award => award.kind === 'goal' && award.goal === goal.id)
-    && goal.stages.every(stage => stageCleared(data, goal, stage)) ? 'keep' : 'growth';
+    && goal.stages.every(stage => stageCleared(data, goal, stage))
+    && (goal.actions ?? []).every(action => adventureActionDone(data, action)) ? 'keep' : 'growth';
 }
 
 function stageCleared(data, goal, stage) {
-  return data.adventures.awards.some(award => award.goal === goal.id && award.stage === stage.id);
+  return data.adventures.awards.some(award => award.goal === goal.id && award.kind === 'stage' &&
+    (award.stage === stage.id || (stage.target !== null && award.target != null && award.target <= stage.target &&
+      stage.actions.every(action => adventureActionDone(data, action)))));
 }
 
 function adventureActionDone(data, action) {
@@ -144,7 +155,10 @@ function addAdventureAward(data, goal, stage, day, now) {
   if (data.adventures.awards.some(award => award.id === id)) return;
   const name = isStage ? stage.name : goal.name;
   const award = { id, kind, goal: goal.id, stage: stage?.id ?? '', day, name };
-  if (goal.kind === 'weight' && isStage) award.average = Math.round(weightAverage(data.adventures.weights, day).value * 10) / 10;
+  if (isStage && stage.target !== null) {
+    award.target = stage.target;
+    award.average = Math.round(weightAverage(data.adventures.weights, day).value * 100) / 100;
+  }
   data.adventures.awards.push(award);
   if (goal.kind !== 'weight' || (isStage && stage.target === null)) {
     const reward = { id, name: `${isStage ? '中目標' : '大目標'}クリア · ${name}`, stat: goal.stat, xp: isStage ? 25 : 60 };
@@ -154,18 +168,17 @@ function addAdventureAward(data, goal, stage, day, now) {
 
 function finishAdventureStages(data, goal, day, now, confirmedStage = '') {
   if (adventurePhase(data, goal) !== 'growth') return;
-  let stage = currentAdventureStage(data, goal);
   const average = goal.kind === 'weight' ? weightAverage(data.adventures.weights, day).value : null;
-  while (stage) {
-    const cleared = stage.target !== null
-      ? average !== null && average <= stage.target && stage.actions.every(action => adventureActionDone(data, action))
-      : stage.actions.length ? stage.actions.every(action => adventureActionDone(data, action))
-        : stage.id === confirmedStage;
-    if (!cleared) break;
-    addAdventureAward(data, goal, stage, day, now);
-    stage = currentAdventureStage(data, goal);
+  for (const stage of goal.stages) {
+    if (stageCleared(data, goal, stage)) continue;
+    const actionsDone = stage.actions.every(action => adventureActionDone(data, action));
+    const cleared = stage.target !== null ? average !== null && average <= stage.target && actionsDone
+      : stage.actions.length ? actionsDone : stage.id === confirmedStage;
+    if (cleared) addAdventureAward(data, goal, stage, day, now);
   }
-  if (!stage && goal.stages.length) addAdventureAward(data, goal, null, day, now);
+  const direct = goal.actions ?? [];
+  if ((goal.stages.length || direct.length) && !currentAdventureStage(data, goal)
+      && direct.every(action => adventureActionDone(data, action))) addAdventureAward(data, goal, null, day, now);
 }
 
 function copyAdventureState(data) {
@@ -251,11 +264,12 @@ function completeAdventureItem(data, goalId, id, day, now, expected = '') {
     return true;
   }
   if (adventurePhase(data, goal) !== 'growth') return false;
-  const stage = currentAdventureStage(data, goal);
-  const action = stage?.actions.find(item => item.id === id);
+  const stage = goal.stages.find(item => item.id === id || item.actions.some(action => action.id === id));
+  if (stage && stageCleared(data, goal, stage)) return false;
+  const action = (stage?.actions ?? goal.actions ?? []).find(item => item.id === id);
   if (action && !adventureActionDone(data, action)) {
     data.log.push(adventureLogEntry(action, {
-      occurrence: `action:${action.id}`, adventureKind: 'action', goal: goal.id, stage: stage.id,
+      occurrence: `action:${action.id}`, adventureKind: 'action', goal: goal.id, stage: stage?.id ?? '',
     }, day, now));
   } else if (!stage || stage.id !== id || stage.actions.length || stage.target !== null) return false;
   finishAdventureStages(data, goal, day, now, id);
@@ -264,6 +278,12 @@ function completeAdventureItem(data, goalId, id, day, now, expected = '') {
 
 function saveAdventureWeight(data, value, day, now) {
   data.adventures = { ...data.adventures, weights: { ...data.adventures.weights, [day]: value } };
+  data.adventures.goals = data.adventures.goals.map(goal => {
+    if (!goal.weight || goal.weight.start !== null || value <= goal.weight.target) return goal;
+    const weight = { ...goal.weight, start: value };
+    const cleared = goal.stages.filter(stage => stageCleared(data, goal, stage)).map(stage => stage.id);
+    return { ...goal, weight, stages: makeWeightStages(weight, goal.stages, cleared) };
+  });
   for (const goal of data.adventures.goals.filter(item => item.kind === 'weight')) {
     const weighing = activeAdventureRoutines(data, goal).filter(routine => routine.rule === 'scale');
     for (const routine of weighing) completeAdventureItem(data, goal.id, routine.id, day, now);

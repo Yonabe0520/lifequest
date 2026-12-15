@@ -4,80 +4,88 @@ function adventureButton(action, label, goal, id = '', extras = '') {
   return `<button class="btn" type="button" data-action="${action}" data-goal="${E(goal)}" data-id="${E(id)}" ${extras}>${label}</button>`;
 }
 
-function adventureTools(goal, id, stage = '') {
+function adventureTools(goal, id, stage = '', direct = false) {
   return `<div class="adventure-tools">
-    ${adventureButton('adventure-copy', '複製', goal.id, id, `data-stage="${E(stage)}"`)}
-    ${adventureButton('adventure-delete', '削除', goal.id, id, `data-stage="${E(stage)}"`)}
+    ${adventureButton('adventure-copy', '複製', goal.id, id, `data-stage="${E(stage)}" data-direct="${direct}"`)}
+    ${adventureButton('adventure-delete', '削除', goal.id, id, `data-stage="${E(stage)}" data-direct="${direct}"`)}
   </div>`;
-}
-
-function routineCandidates(data, day) {
-  const all = [];
-  const occurrences = new Set();
-  for (const goal of data.adventures.goals) {
-    for (const routine of activeAdventureRoutines(data, goal)) {
-      const meta = routineDetails(data, routine, day);
-      if (occurrences.has(meta.occurrence)) continue;
-      occurrences.add(meta.occurrence);
-      all.push({
-        goal, item: routine, occurrence: meta.occurrence, done: meta.done,
-        ready: routine.rule === 'scale' || routineReady(data, routine, day),
-        xp: meta.legacy?.xp ?? routine.xp,
-      });
-    }
-  }
-  for (const item of data.quests.filter(q => q.type === 'side' && q.repeat !== 'once')) {
-    const occurrence = routineOccurrence(item.id, item.repeat, day);
-    if (!occurrences.has(occurrence)) all.push({
-      item, occurrence, done: recordedQuestDone(data, item, day), ready: true, xp: item.xp,
-    });
-  }
-  return all;
-}
-
-function adventureCompleteButton(candidate, { large = false } = {}) {
-  const { item, goal, occurrence } = candidate;
-  if (candidate.done) return '<span class="tag green">達成済み</span>';
-  if (candidate.ready === false) return '<span class="tag">条件待ち</span>';
-  const action = item.rule === 'scale' ? 'adventure-weigh' : goal ? 'adventure-complete' : 'complete';
-  const label = item.rule === 'scale' ? '体重を記録' : large ? '達成する' : '達成';
-  return `<button class="btn ${large ? 'primary wide' : ''}" type="button" data-action="${action}"
-    data-goal="${E(goal?.id)}" data-id="${E(item.id)}" data-occurrence="${E(occurrence)}"
-    aria-label="${E(item.rule === 'scale' ? '体重を記録' : `達成 ${item.name}`)}">${label}</button>`;
-}
-
-function homeRoutineRow(candidate) {
-  const { item } = candidate;
-  const detail = item.rule === 'strength' ? `今週 ${Math.min(3, trainingDays(state, date()))}/3 日 · ` : '';
-  return `<div class="adventure-row">
-    <div class="grow"><h3>${E(item.name)}</h3><p class="muted">${detail}+${candidate.xp} XP</p></div>
-    ${adventureCompleteButton(candidate)}
-  </div>`;
-}
-
-function homeRoutinePanel(title, candidates, empty) {
-  const done = candidates.filter(item => item.done);
-  const pending = candidates.filter(item => !item.done);
-  const hidden = [...pending.slice(3), ...done];
-  return `<section aria-label="${title}">
-    <div class="section"><h2>${title}</h2><span class="tag">${done.length}/${candidates.length}</span></div>
-    <div class="panel">
-      ${candidates.length ? `<progress class="adventure-progress" value="${done.length}" max="${candidates.length}" aria-label="${title}の進捗"></progress>
-        ${pending.slice(0, 3).map(homeRoutineRow).join('')}
-        ${hidden.length ? `<details class="adventure-more"><summary>残りの項目・達成済み（${hidden.length}）</summary>
-          ${hidden.map(homeRoutineRow).join('')}</details>` : ''}`
-        : `<p class="muted">${empty}</p>`}
-    </div>
-  </section>`;
 }
 
 function adventureGoalRow(goal) {
-  const phase = adventurePhase(state, goal);
-  const cleared = goal.stages.filter(stage => stageCleared(state, goal, stage)).length;
-  return `<div class="adventure-row">
-    <div class="grow"><h3>${E(goal.name)}</h3><p class="muted">${adventurePhases[phase]} · 中目標 ${cleared}/${goal.stages.length}</p></div>
-    ${adventureButton('adventure-open', '開く', goal.id, '', `aria-label="${E(goal.name)}を開く"`)}
-  </div>`;
+  const done = adventurePhase(state, goal) === 'keep';
+  return `<div class="adventure-row"><div class="grow"><h3>${E(goal.name)}</h3>
+    <p class="muted">${done ? '維持フェーズ' : '攻略・成長フェーズ'}</p></div>
+    ${adventureButton('adventure-open', '開く', goal.id)}</div>`;
+}
+
+function hierarchyTask({ name, xp, done, disabled, action, id, goal, occurrence = '' }) {
+  return `<button class="hierarchy-task" type="button" aria-label="${E(name)}" aria-pressed="${done}"
+    data-action="${action}" data-id="${E(id)}" data-goal="${E(goal)}" data-occurrence="${E(occurrence)}"
+    ${disabled || done ? 'disabled' : ''}>
+    <span class="hierarchy-check" aria-hidden="true">${done ? '✓' : ''}</span>
+    <span class="hierarchy-taskname">${E(name)}</span>
+    <span class="hierarchy-xp">${xp == null ? '' : `+${xp} XP`}</span>
+  </button>`;
+}
+
+function hierarchyTaskGroup(label, tasks, empty = '') {
+  if (!tasks.length && !empty) return '';
+  return `<section aria-label="${E(label)}"><h3 class="hierarchy-section">${E(label)}</h3>
+    <div class="hierarchy-card hierarchy-tasklist">${tasks.map(hierarchyTask).join('') || `<p class="muted">${E(empty)}</p>`}</div></section>`;
+}
+
+function actionTask(goal, item, locked = false) {
+  return { name: item.name, xp: item.xp, done: adventureActionDone(state, item), disabled: locked,
+    action: 'adventure-complete', id: item.id, goal: goal.id };
+}
+
+function legacyTask(item) {
+  return { name: item.name, xp: item.xp, done: done(item),
+    disabled: item.type === 'main' && main()?.id !== item.id, action: 'complete', id: item.id,
+    occurrence: item.repeat === 'once' ? '' : routineOccurrence(item.id, item.repeat, date()) };
+}
+
+function hierarchyRoutines(goal, includeLinked = true) {
+  const day = date();
+  const routines = activeAdventureRoutines(state, goal);
+  const shared = new Set(routines.map(item => legacyRoutine(state, item)?.id).filter(Boolean));
+  const linked = includeLinked ? state.quests.filter(item => goal.linked?.includes(item.id) && !shared.has(item.id) && item.type === 'side') : [];
+  return ['daily','weekly','once'].map(repeat => {
+    const tasks = routines.filter(item => item.repeat === repeat).map(item => {
+      const detail = routineDetails(state, item, day);
+      const needed = item.rule === 'strength' && !detail.done ? ` · ${Math.min(trainingDays(state, day), 3)}/3日` : '';
+      const description = item.rule === 'walking' && item.name === 'ウォーキングをする'
+        ? `${goal.weight?.walkMinutes ?? 20}分ウォーキングする` : item.name;
+      return { name: description + needed, xp: detail.legacy?.xp ?? item.xp, done: detail.done,
+        disabled: item.rule !== 'scale' && !routineReady(state, item, day),
+        action: item.rule === 'scale' ? 'adventure-weigh' : 'adventure-complete', id: item.id, goal: goal.id, occurrence: detail.occurrence };
+    });
+    tasks.push(...linked.filter(item => item.repeat === repeat).map(legacyTask));
+    const name = repeat === 'daily' ? '今日のタスク' : repeat === 'weekly' ? '今週のタスク' : '一度だけのタスク';
+    return hierarchyTaskGroup(name, tasks);
+  }).join('');
+}
+
+function hierarchyCheckpoints(goal, stage) {
+  const items = goalCheckpoints(goal, stage);
+  if (!items.length) return '';
+  return `<h3 class="hierarchy-section">短期目標</h3><div class="hierarchy-card hierarchy-tasklist">
+    ${items.map(item => `<button class="hierarchy-task" aria-pressed="${item.done}" type="button"
+      data-action="hierarchy-check" data-id="${item.id}" data-goal="${goal.id}" data-stage="${E(stage?.id)}">
+      <span aria-hidden="true" class="hierarchy-check">${item.done ? '✓' : ''}</span><span class="hierarchy-taskname">${E(item.name)}</span>
+    </button>`).join('')}</div>`;
+}
+
+function changeHierarchyCheckpoint(button) {
+  const goal = findAdventure(button.dataset.goal);
+  if (!goal) return;
+  const stage = goal.stages.find(item => item.id === button.dataset.stage);
+  const items = goalCheckpoints(goal, stage);
+  if (!items.some(item => item.id === button.dataset.id)) return;
+  const checkpoints = items.map(item => item.id === button.dataset.id ? { ...item, done: !item.done } : item);
+  const updated = stage ? { ...goal, stages: goal.stages.map(item => item.id === stage.id ? { ...item, checkpoints } : item) }
+    : { ...goal, checkpoints };
+  saveAdventureDefinition(updated, state.stats, false);
 }
 
 function adventureWeightGraph(weights) {
@@ -93,112 +101,146 @@ function adventureWeightGraph(weights) {
   ]);
   return `<figure class="adventure-graph">
     <figcaption>体重推移 · 最近の記録（最大30件）</figcaption>
-    <svg role="img" aria-label="体重推移、${E(rows[0][0])}から${E(rows.at(-1)[0])}、${rows[0][1]}から${rows.at(-1)[1]} kg"
-      viewBox="0 0 300 94">
+    <svg role="img" aria-label="体重推移、${E(rows[0][0])}から${E(rows.at(-1)[0])}、${rows[0][1]}から${rows.at(-1)[1]} kg" viewBox="0 0 300 94">
       <path d="M10 8H290 M10 46H290 M10 84H290" stroke="#414451" fill="none"/>
       <polyline points="${points.map(point => point.join(',')).join(' ')}" fill="none" stroke="var(--gold)" stroke-width="2.5"/>
       ${points.map(([x, y]) => `<circle cx="${x}" cy="${y}" r="3" fill="var(--gold)"/>`).join('')}
     </svg>
     <div class="row between muted"><span>${rows[0][1]} kg · ${E(rows[0][0].slice(5))}</span>
       <span>${rows.at(-1)[1]} kg · ${E(rows.at(-1)[0].slice(5))}</span></div>
-    <details class="adventure-more"><summary>体重の記録</summary>
-      ${[...rows].reverse().map(([day, value]) => `<p class="muted">${E(day)} · ${value} kg</p>`).join('')}
-    </details>
   </figure>`;
 }
 
-function adventureWeightPanel(goal) {
-  const average = weightAverage(state.adventures.weights, date());
-  const config = goal.weight;
-  const stage = currentAdventureStage(state, goal);
-  const progress = average.value === null ? null : Math.max(0, Math.min(100,
-    Math.round((config.start - average.value) / (config.start - config.target) * 100)));
-  const next = stage?.target == null || average.value === null ? null : Math.max(0, stage.target - average.value);
-  return `<section class="adventure-block">
-    <h3>体重の記録</h3>
-    <p class="muted">${config.start} kgから ${config.target} kgへ</p>
-    ${average.value === null ? `<p class="muted">直近7日間の記録 ${average.days}/7日。7日揃うと平均を表示します。</p>`
-      : `<p>7日間平均 <strong>${average.value.toFixed(2)} kg</strong> · 最終目標への進捗 ${progress}%</p>
-        <progress class="adventure-progress" value="${progress}" max="100" aria-label="最終目標への進捗"></progress>
-        ${next === null ? '' : `<p class="muted">次の中目標まで ${next.toFixed(2)} kg</p>`}`}
-    ${adventureButton('adventure-weigh', '今日の体重を記録', goal.id)}
-    ${adventureWeightGraph(state.adventures.weights)}
-  </section>`;
-}
-
-function adventureStageRow(goal, stage) {
-  const cleared = stageCleared(state, goal, stage);
-  const active = adventurePhase(state, goal) === 'growth' && stage === currentAdventureStage(state, goal);
-  const archived = stage.actions.filter(action => adventureActionDone(state, action));
-  const available = stage.actions.filter(action => !adventureActionDone(state, action));
-  const row = item => `<div class="adventure-item">
-      <div class="adventure-row">
-        <div class="grow"><h3>${E(item.name)}</h3>${item.desc ? `<p class="muted">${E(item.desc)}</p>` : ''}<p class="muted">+${item.xp} XP</p></div>
-        ${active || adventureActionDone(state, item) ? adventureCompleteButton({ goal, item, done: adventureActionDone(state, item) }) : ''}
-      </div>
-      <div class="adventure-tools">${adventureButton('adventure-item-edit', '編集', goal.id, item.id, `data-stage="${stage.id}"`)}
-        ${adventureTools(goal, item.id, stage.id)}</div>
-    </div>`;
-  return `<details class="adventure-block" ${active ? 'open' : ''}>
-    <summary><strong>${E(stage.name)}</strong> <span class="muted">${cleared ? '達成済み' : `${archived.length}/${stage.actions.length}`}</span></summary>
-    ${stage.due ? `<p class="muted">期限 ${E(stage.due)}</p>` : ''}
-    ${available.map(row).join('')}
-    ${archived.length ? `<details class="adventure-more"><summary>達成済みアクション（${archived.length}）</summary>
-      ${archived.map(row).join('')}</details>` : ''}
-    ${active && stage.target === null && !stage.actions.length
-      ? adventureButton('adventure-complete', '中目標を達成', goal.id, stage.id) : ''}
-    <div class="adventure-tools">
-      ${adventureButton('adventure-stage-edit', '中目標を編集', goal.id, stage.id)}
-      ${adventureButton('adventure-item-edit', 'アクションを追加', goal.id, '', `data-stage="${stage.id}"`)}
-      ${adventureButton('adventure-bulk', '一括追加', goal.id, stage.id)}
-    </div>${adventureTools(goal, stage.id, stage.id)}
-  </details>`;
-}
-
-function openAdventureDetail(id) {
-  const goal = findAdventure(id);
-  if (!goal) return;
-  const phase = adventurePhase(state, goal);
-  const activeRoutines = activeAdventureRoutines(state, goal);
-  const incomplete = goal.stages.filter(stage => !stageCleared(state, goal, stage));
-  const archived = goal.stages.filter(stage => stageCleared(state, goal, stage));
-  openSheet(goal.name, `
-    <p><span class="tag gold">${adventurePhases[phase]}フェーズ</span></p>
-    ${goal.due ? `<p>${planCountdown(goal.due)}</p>` : ''}
-    ${goal.kind === 'weight' ? adventureWeightPanel(goal) : ''}
-    <section class="adventure-block">
-      <div class="row between"><h3>中目標</h3>${adventureButton('adventure-stage-edit', '追加', id)}</div>
-      ${incomplete.map(stage => adventureStageRow(goal, stage)).join('')}
-      ${archived.length ? `<details class="adventure-more"><summary>達成済みの中目標（${archived.length}）</summary>
-        ${archived.map(stage => adventureStageRow(goal, stage)).join('')}</details>` : ''}
-      ${!goal.stages.length ? '<p class="muted">中目標を追加して、アクションを設定します。</p>' : ''}
-    </section>
-    <section class="adventure-block">
-      <div class="row between"><h3>ルーティン</h3>${adventureButton('adventure-item-edit', '追加', id)}</div>
-      ${goal.routines.map(item => {
-        const active = activeRoutines.includes(item);
-        const details = routineDetails(state, item, date());
-        return `<div class="adventure-item">
-          <div class="adventure-row"><div class="grow"><h3>${E(item.name)}</h3>
-            <p class="muted">${item.repeat === 'daily' ? '毎日' : '毎週'} · ${adventurePhases[item.phase]}</p>
-            ${adventureRoutineDescription(goal, item) ? `<p class="muted">${E(adventureRoutineDescription(goal, item))}</p>` : ''}</div>
-            ${active ? adventureCompleteButton({ goal, item, done: details.done, occurrence: details.occurrence,
-              ready: item.rule === 'scale' || routineReady(state, item, date()) }) : '<span class="tag">開始前</span>'}</div>
-          <div class="adventure-tools">${adventureButton('adventure-item-edit', '編集', goal.id, item.id)}
-            ${adventureTools(goal, item.id)}</div></div>`;
-      }).join('')}
-    </section>
-    <div class="adventure-tools">
-      ${adventureButton('adventure-goal-edit', '大目標を編集', id)}
-      ${adventureTools(goal, id)}
-    </div>`);
+function hierarchyWeightField(goal) {
+  return `<form id="adventure-weigh-form" data-goal="${E(goal.id)}">
+    <div class="row hierarchy-weigh">
+      <label class="sr" for="hierarchy-weight">体重（kg）</label>
+      <input id="hierarchy-weight" name="weight" type="number" inputmode="decimal"
+        min="1" max="999.9" step="0.1" required value="${state.adventures.weights[date()] ?? ''}">
+      <span>kg</span><button class="btn primary" type="submit">記録する</button>
+    </div>
+    <p class="muted">日本時間 ${date()}。同じ日の記録は更新されます。</p>
+  </form>`;
 }
 
 function openAdventureWeigh(id) {
-  openSheet('今日の体重を記録', `
-    <form id="adventure-weigh-form" data-goal="${E(id)}" class="goal-form">
-      <p class="muted">日本時間 ${date()} の記録。同じ日の入力は最新の値に更新されます。</p>
-      ${adventureField('weight', '体重（kg）', state.adventures.weights[date()], 'type="number" min="1" max="999.9" step="0.1" inputmode="decimal" required')}
-      <button class="btn primary wide" type="submit">体重を保存</button>
-    </form>`);
+  const goal = findAdventure(id);
+  if (goal?.kind === 'weight') openSheet('今日の体重を記録', hierarchyWeightField(goal));
+}
+
+function hierarchyWeightScreen(goal) {
+  const info = hierarchyWeightInfo(goal);
+  const maintaining = adventurePhase(state, goal) === 'keep';
+  const rest = info.average.value === null || info.next === null ? null : Math.max(0, info.average.value - info.next);
+  return `<h1 class="hierarchy-title hierarchy-pink">${E(goal.name)}</h1>
+    <section class="hierarchy-card hierarchy-summary">
+      <div class="row between"><div><span class="muted">現在の平均体重</span>
+        <strong class="hierarchy-metric">${info.average.value === null ? '未算出' : weightLabel(info.average.value)}</strong></div>
+        <div><span class="muted">次の短期目標</span><strong class="hierarchy-submetric hierarchy-pink">${info.next === null ? 'CLEAR' : weightLabel(info.next)}</strong></div></div>
+      ${hierarchyMeter(info.percent,'hierarchy-pink','最終目標までの進捗')}
+      ${hierarchyLabels(info.labels)}
+      <div class="row between hierarchy-foot"><small class="muted">${info.cleared} / ${info.total} ステージ達成</small>
+        <span class="hierarchy-pink">${rest === null ? `${info.average.days}/7 日分の記録` : `${rest.toFixed(1)} kg 残り`}</span></div>
+      ${info.latest === null ? '' : `<p class="muted">最新の記録 ${weightLabel(info.latest)} · 最終目標 ${weightLabel(goal.weight.target)}</p>`}
+      ${maintaining ? '<p class="hierarchy-green">維持フェーズ · 健康的な体重を維持する</p>' : ''}
+    </section>
+    <h3 class="hierarchy-section">体重の記録</h3><section class="hierarchy-card">${hierarchyWeightField(goal)}</section>
+    ${hierarchyCheckpoints(goal)}
+    ${hierarchyTaskGroup('アクション', (goal.actions ?? []).map(item => actionTask(goal, item)))}
+    ${hierarchyRoutines(goal)}
+    <details class="hierarchy-card"><summary>体重ステージ一覧（${goal.weight.step}kg刻み）</summary>
+      ${goal.stages.filter(stage => stage.target !== null).map(stage => {
+        const clear = stageCleared(state, goal, stage);
+        const reached = state.adventures.awards.find(award => award.goal === goal.id && award.stage === stage.id);
+        return `<div class="hierarchy-milestone row between"><strong>${weightLabel(stage.target)}</strong>
+          <span class="${clear ? 'hierarchy-green' : 'hierarchy-pink'}">${clear ? `✓ CLEAR ${E(reached?.day)}` : stage.target === info.next ? '次の目標' : ''}</span></div>`;
+      }).join('') || '<p class="muted">開始体重を設定すると短期目標が並びます。</p>'}
+    </details>
+    ${adventureWeightGraph(state.adventures.weights) ? `<section class="hierarchy-card">${adventureWeightGraph(state.adventures.weights)}</section>` : ''}
+    ${goal.stages.some(stage => stage.target === null || stage.actions.length) ? hierarchyStageList(goal, 'その他の中目標', true) : ''}`;
+}
+
+function hierarchyStageList(goal, heading, custom = false) {
+  const stages = custom ? goal.stages.filter(stage => stage.target === null || stage.actions.length) : goal.stages;
+  if (!stages.length) return '';
+  return `<h3 class="hierarchy-section">${heading}</h3>
+    ${stages.map(stage => {
+      const done = stage.actions.filter(item => adventureActionDone(state, item)).length;
+      const clear = stageCleared(state, goal, stage);
+      return `<button type="button" class="hierarchy-card hierarchy-room" data-action="hierarchy-stage"
+        data-goal="${E(goal.id)}" data-id="${E(stage.id)}">
+        <span class="row between"><strong>${E(stage.name)}</strong><span aria-hidden="true" class="${clear ? 'hierarchy-green' : 'muted'}">${clear ? '✓ CLEAR' : '›'}</span></span>
+        ${hierarchyMeter(clear ? 100 : hierarchyRatio(done, stage.actions.length),'hierarchy-green','アクション進捗')}
+        <span class="muted">${done} / ${stage.actions.length} アクション達成</span>
+      </button>`;
+    }).join('')}`;
+}
+
+function hierarchyGoalScreen(goal) {
+  if (goal.kind === 'weight') return hierarchyWeightScreen(goal);
+  const progress = hierarchyGoalProgress(goal);
+  const cleaning = goal.template === 'cleaning';
+  const maintaining = adventurePhase(state, goal) === 'keep';
+  const hasMaintenance = goal.routines.some(item => item.phase === 'keep' || item.phase === 'both');
+  return `<h1 class="hierarchy-title hierarchy-green">${E(cleaning && goal.name === '住環境' ? '全部屋をきれいにする' : goal.name)}</h1>
+    <div class="hierarchy-card hierarchy-summary">
+      <div class="row between"><strong>${cleaning && !goal.actions.length ? `${progress.stageDone} / ${goal.stages.length} 部屋クリア`
+        : `${progress.done} / ${progress.total} 達成`}</strong><span class="muted">${progress.percent}%</span></div>
+      ${hierarchyMeter(progress.percent,'hierarchy-green','大目標の進捗')}
+    </div>
+    ${hierarchyStageList(goal, cleaning ? '中目標 · 部屋を選ぶ' : '中目標')}
+    ${hierarchyCheckpoints(goal)}
+    ${hierarchyTaskGroup('アクション', goal.actions.map(item => actionTask(goal, item)))}
+    ${maintaining ? '' : hierarchyRoutines(goal)}
+    ${cleaning || hasMaintenance ? `<h3 class="hierarchy-section">維持フェーズ</h3>${maintaining
+      ? `<button class="hierarchy-card hierarchy-room" data-action="hierarchy-keep" data-goal="${E(goal.id)}">
+        <span class="row between"><strong class="hierarchy-green">${cleaning ? 'きれいな住環境を維持する' : '維持ルーティン'}</strong><span aria-hidden="true">›</span></span>
+        <span class="muted">毎日・毎週のルーティン</span></button>`
+      : '<div class="hierarchy-card hierarchy-locked"><strong>維持ルーティン</strong><p class="muted">大目標クリアで解放</p></div>'}` : ''}`;
+}
+
+function hierarchyStageScreen(goal, stage) {
+  const completed = stageCleared(state, goal, stage);
+  const archived = state.adventures.awards.some(award => award.goal === goal.id && award.stage === stage.id && award.imported);
+  const done = stage.actions.filter(item => adventureActionDone(state, item)).length;
+  return `<h1 class="hierarchy-title hierarchy-green">${E(stage.name)}</h1>
+    <div class="hierarchy-card hierarchy-summary"><div class="row between"><strong>${done} / ${stage.actions.length} 達成</strong>
+      ${completed ? '<span class="hierarchy-green">✓ CLEAR</span>' : ''}</div>
+      ${hierarchyMeter(completed ? 100 : hierarchyRatio(done, stage.actions.length),'hierarchy-green','中目標の進捗')}
+      ${archived ? '<p class="muted">以前の記録で達成済み</p>' : ''}
+    </div>
+    ${hierarchyCheckpoints(goal,stage)}
+    ${hierarchyTaskGroup('必要なアクション', stage.actions.map(item => actionTask(goal,item,completed)), 'アクションを追加できます。')}
+    ${!completed && stage.target === null && !stage.actions.length
+      ? adventureButton('adventure-complete','中目標を達成',goal.id,stage.id) : ''}
+    ${completed ? `<button class="hierarchy-card hierarchy-room" data-action="adventure-open" data-goal="${E(goal.id)}">✓ この中目標を完了　›</button>` : ''}`;
+}
+
+function openAdventureDetail(id) {
+  if (!findAdventure(id)) return;
+  closeSheet();
+  hierarchyGoal = id;
+  hierarchyStage = '';
+  navTo('goal');
+}
+
+function hierarchyScreen() {
+  const goal = findAdventure(hierarchyGoal);
+  if (!goal) return '<p class="muted">目標一覧から選び直してください。</p>';
+  if (page === 'stage') {
+    const stage = goal.stages.find(item => item.id === hierarchyStage);
+    return stage ? hierarchyStageScreen(goal,stage) : hierarchyGoalScreen(goal);
+  }
+  if (page === 'maintenance') {
+    if (adventurePhase(state,goal) !== 'keep') return hierarchyGoalScreen(goal);
+    return `<h1 class="hierarchy-title hierarchy-green">${goal.template === 'cleaning' ? 'きれいな住環境を維持する' : E(goal.name)}</h1>
+      ${hierarchyRoutines(goal,false) || '<p class="muted">維持ルーティンを追加できます。</p>'}`;
+  }
+  return hierarchyGoalScreen(goal);
+}
+
+function standaloneQuestScreen() {
+  return `<h1 class="hierarchy-title">従来のクエスト</h1>
+    ${[['daily','今日のタスク'],['weekly','今週のタスク'],['once','一度だけのタスク']].map(([kind,label]) =>
+      hierarchyTaskGroup(label,state.quests.filter(item=>item.repeat===kind).map(legacyTask))).join('')}`;
 }

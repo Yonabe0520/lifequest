@@ -15,7 +15,6 @@ body.hierarchy-page {
     calc(95px + env(safe-area-inset-bottom)) max(18px, env(safe-area-inset-left));
   font: 15px/1.6 -apple-system, BlinkMacSystemFont, "Hiragino Sans", sans-serif;
 }
-.hierarchy-view header { margin-bottom: 20px; }
 .hierarchy-view .brand { font-size: 25px; letter-spacing: -.6px; }
 .hierarchy-view .iconbtn { background: none; border: 0; }
 .hierarchy-view .muted { font-size: 12px; color: var(--hier-muted); }
@@ -36,25 +35,13 @@ body.hierarchy-page {
   overflow-wrap: anywhere;
 }
 .hierarchy-card .row { gap: 10px; }
-.hierarchy-goal .row > :first-child { font-size: 18px; }
-.hierarchy-goal .icon { width: 19px; height: 19px; }
-.hierarchy-player strong { font-size: 24px; font-weight: 750; }
-.hierarchy-player .hierarchy-meter { margin-bottom: 2px; }
 .hierarchy-metric { display: block; margin: 10px 0 4px; font-size: 26px; font-weight: 750; line-height: 1.35; }
-.hierarchy-submetric { display: block; font-size: 18px; }
 .hierarchy-meter { height: 6px; margin: 8px 0; overflow: hidden; border-radius: 9px; background: #34383f; }
 .hierarchy-meter i { display: block; height: 100%; background: var(--gold); border-radius: 9px; }
 .hierarchy-meter.hierarchy-green i { background: var(--hier-green); }
 .hierarchy-meter.hierarchy-pink i { background: var(--hier-pink); }
-.hierarchy-labels { display: grid; grid-template-columns: 48px minmax(0,1fr); gap: 7px 10px; margin: 12px 0 0; font-size: 14px; }
-.hierarchy-labels dt { align-self: center; color: var(--hier-muted); font-size: 12px; }
-.hierarchy-labels dd { margin: 0; }
-.hierarchy-back { padding: 8px 0; min-height: 44px; background: transparent; color: var(--gold); }
 .hierarchy-summary { margin: 14px 0; }
 .hierarchy-summary > .btn { margin-top: 9px; }
-.hierarchy-foot { margin-top: 14px; }
-.hierarchy-room { padding: 15px 17px; }
-.hierarchy-room .hierarchy-meter { margin-bottom: 4px; }
 .hierarchy-tasklist { padding: 0 14px; }
 .hierarchy-tasklist > p { padding: 12px 0; }
 .hierarchy-taskrow {
@@ -68,10 +55,6 @@ body.hierarchy-page {
 .hierarchy-sets .hierarchy-set-controls { gap: 4px; flex-shrink: 0; }
 .hierarchy-set-controls .btn { min-width: 44px; padding-inline: 9px; }
 .hierarchy-list-note { margin: -2px 0 12px; }
-.hierarchy-extra { margin-top: 14px; }
-.hierarchy-extra > .btn { margin-top: 8px; }
-.hierarchy-extra .hierarchy-card { margin-bottom: 8px; }
-.hierarchy-extra .hierarchy-section { margin-top: 8px; }
 .hierarchy-task {
   display: flex;
   align-items: center;
@@ -97,9 +80,88 @@ body.hierarchy-page {
 .hierarchy-xp { white-space: nowrap; color: var(--gold); font-size: 12px; }
 .hierarchy-weigh input[type="number"] { width: 105px; min-width: 0; font-size: 16px; }
 .hierarchy-weigh .btn { flex-shrink: 0; }
-.hierarchy-milestone { padding: 10px 0; border-bottom: 1px solid #33363b; }
-.hierarchy-milestone small { display: block; }
 .hierarchy-milestone:last-child { border-bottom: 0; }
-.hierarchy-card summary { min-height: 34px; align-content: center; cursor: pointer; color: var(--hier-muted); }
 .hierarchy-page .nav { max-width: 440px; background: #181a1ef5; }
 .hierarchy-page .toast { top: auto; bottom: calc(78px + env(safe-area-inset-bottom)); width: max-content; max-width: calc(100% - 28px); }
+
+/* Diet dashboard */
+.hierarchy-view header { margin-bottom: 14px; }
+.diet-card {
+  background: radial-gradient(ellipse at 16% 0%, #34262d 0, transparent 68%), var(--hier-card);
+  padding: 18px 18px 4px;
+  font-variant-numeric: tabular-nums;
+}
+.current-weight { display: block; font-size: 36px; line-height: 1.4; letter-spacing: -1px; }
+.current-weight small { font-size: 17px; letter-spacing: normal; }
+.diet-card .primary { background: #f1b6c2; color: #351822; font-size: 14px; padding-inline: 12px; }
+.diet-card .icon { width: 17px; height: 17px; }
+.diet-card .hierarchy-meter { margin: 12px 0 16px; }
+.diet-goals { display:grid; grid-template-columns: auto 1fr; align-items:center; gap: 9px 20px; margin: 0; }
+.diet-goals dt { color: #bdc0c6; font-size: 13px; }
+.diet-goals dt:first-child { color: #f1b6c2; font-weight: bold; }
+.diet-goals dd { margin:0; display:flex; align-items: center; justify-content:space-between; flex-wrap: wrap; gap: 2px 6px; }
+.diet-goals strong { font-size: 19px; }
+.diet-goals small { font-size: 12px; }
+.goal-footer { border-top: 1px solid var(--hier-line); margin-top: 14px; }
+.edit-goals, .add-task { min-height: 44px; color: var(--gold); background: none; padding: 0 2px; font-size: 13px; }
+.level-strip { display:flex; align-items:center; gap:12px; padding: 0 5px; font-size: 13px; }
+.level-strip .hierarchy-meter { flex:1; height:5px; }
+.hierarchy-section.row { margin: 12px 0 3px; font-size: 17px; }
+.hierarchy-weigh { margin-top: 20px; }
+.hierarchy-weigh input[type="number"] { flex: 1; }
+.field, .field input, .field select { min-width: 0; }
+.hierarchy-sets .row { flex-wrap: wrap; }
+@media (max-width: 360px) {
+  .app.hierarchy-view { padding-inline: 12px; }
+  .diet-card { padding-inline: 13px; }
+  .current-weight { font-size: 30px; }
+  .diet-card .primary { padding-inline: 9px; }
+  .hierarchy-task { gap: 7px; }
+}
+
+.hierarchy-sets .set-status { margin-bottom: 9px; font-size: 14px; font-variant-numeric: tabular-nums; }
+.hierarchy-sets .hierarchy-set-controls { margin-left: auto; gap: 8px; }
+.hierarchy-set-controls .btn:last-child { color: var(--gold); border-color: #756247; background: #332d25; }
+#set-options .field { margin-block: 0; }
+#set-options { margin-bottom: 14px; }
+#set-options .muted { margin-top: 8px; }
+
+.xp-controls { display: grid; grid-template-columns: auto minmax(0,1fr); gap: 10px; align-items: center; }
+.xp-sign { display: flex; background: #15171d; border: 1px solid #414451; border-radius: 11px; }
+.xp-sign label { position: relative; }
+.xp-sign input { position: absolute; opacity: 0; width: 100%; height: 100%; margin: 0; cursor: pointer; }
+.xp-sign span { display: grid; place-items: center; min-width: 67px; min-height: 44px; font-size: 14px; border-radius: 10px; }
+.xp-sign input:checked + span { background: #344a40; color: #a8ebcb; font-weight: 700; }
+.xp-sign input[value="subtract"]:checked + span { background: #593337; color: #ffb3b5; }
+.xp-sign input:focus-visible + span { outline: 2px solid var(--gold); }
+.hierarchy-view .xp-loss { color: #ff9ea4; }
+.xp-week { display: grid; grid-template-columns: repeat(7,minmax(0,1fr)); align-items: end; text-align: center; font-size: 10px; color: var(--hier-muted); margin-top: 16px; font-variant-numeric: tabular-nums; }
+.xp-axis { position: relative; height: 82px; margin: 6px 0; }
+.xp-axis::before { content: ""; position: absolute; left: 0; top: var(--baseline); width: 100%; border-top: 1px solid #676971; }
+.xp-axis i { position: absolute; left: 22%; width: 56%; background: var(--gold); border-radius: 4px 4px 0 0; }
+.xp-axis i.loss { background: #e8878e; border-radius: 0 0 4px 4px; }
+
+#weekly-options {
+  min-inline-size: 0; margin: 0 0 14px; padding: 0 12px 12px;
+  border: 1px solid #4c4c4c; background: #181b20; border-radius: 12px;
+}
+#weekly-options legend { color: var(--gold); padding: 0 6px; font-size: 14px; }
+#weekly-options .field { margin: 9px 0; }
+#weekly-options strong { font-size: 13px; }
+.weekly-sources {
+  margin: 8px 0; max-height: 198px; overflow-y: auto; padding-inline: 9px;
+  border-radius: 10px; border: 1px solid #393e45; background: #13161a;
+}
+.weekly-sources label { display: flex; align-items: center; min-height: 46px; gap: 10px; padding-block: 7px; font-size: 14px; }
+.weekly-sources label + label { border-top: 1px solid var(--hier-line); }
+.weekly-sources input { width: 20px; height: 20px; margin: 0; accent-color: var(--gold); flex-shrink: 0; }
+.weekly-sources small { color: var(--hier-muted); }
+#weekly-preview { font-size: 13px; color: var(--gold); }
+.weekly-row { display: block; padding-bottom: 14px; }
+.weekly-row .hierarchy-taskname { min-width: 0; }
+.weekly-row .weekly-count { font-size: 14px; flex-wrap: wrap; }
+.weekly-row .weekly-count strong { font-variant-numeric: tabular-nums; }
+.weekly-row .weekly-status { font-weight: bold; font-size: 13px; }
+.weekly-claim { margin-top: 10px; }
+.weekly-row .weekly-label + .weekly-label { margin-top: 4px; }
+.weekly-row .weekly-label { margin: 0; font-size: 12px; line-height: 1.6; }

@@ -30,17 +30,34 @@ function itemId(value) {
   return typeof value === 'string' && /^[a-z\d-]{1,90}$/i.test(value) ? value : '';
 }
 
+const taskXpLimit = 10000;
+
+function validTaskXp(value) {
+  return Number.isInteger(value) && Math.abs(value) <= taskXpLimit;
+}
+
+function signedXp(value) {
+  return (value > 0 ? '+' : '') + value + ' XP';
+}
+
 function adventureItem(raw, goalStat) {
+  const oldSquat = raw.setMode == null && raw.legacy === 'bodyweight-squat';
+  const tenReps = oldSquat && raw.name === '自重スクワット10回';
   return {
     id: itemId(raw.id),
     name: questText(raw.name),
     desc: questText(raw.desc, 300),
     stat: questText(raw.stat) || goalStat,
-    xp: Math.round(boundedNumber(raw.xp, 10, 1, 100)),
+    xp: validTaskXp(raw.xp) ? raw.xp : 10,
     due: storedGoalDate(raw.due),
     priority: boundedNumber(raw.priority, 2, 1, 3),
     ...(raw.repeat === 'daily' || raw.repeat === 'weekly' ? {
       repeat: raw.repeat,
+      weekly: raw.repeat === 'weekly' ? normalizeWeekly(raw.weekly) : null,
+      setMode: raw.setMode === true || oldSquat,
+      setSize: Number.isSafeInteger(raw.setSize) && raw.setSize >= 1 && raw.setSize <= 1000000
+        ? raw.setSize : tenReps ? 10 : 1,
+      setUnit: tenReps ? '回' : questText(raw.setUnit, 8),
       phase: Object.hasOwn(adventurePhases, raw.phase) ? raw.phase : 'both',
       rule: ['scale', 'strength', 'average', 'walking', 'calories', 'training'].includes(raw.rule) ? raw.rule : '',
       legacy: itemId(raw.legacy),
@@ -98,6 +115,7 @@ function normalizeAdventures(data, fresh = false) {
     stage: itemId(award.stage), day: storedGoalDate(award.day),
     kind: award.kind === 'goal' ? 'goal' : 'stage',
     ...(storedWeight(award.target) !== null ? { target: award.target } : {}),
+    ...(award.measured === true ? { measured: true } : {}),
     ...(award.imported === true ? { imported: true } : {}),
     ...(boundedNumber(award.average, null, 1, 999.9) !== null ? { average: award.average } : {}),
   }));
@@ -109,32 +127,7 @@ function normalizeAdventures(data, fresh = false) {
     occurrences.add(entry.occurrence);
     return true;
   });
-  return upgradeHierarchy(data, fresh);
-}
-
-function adventurePhase(data, goal) {
-  return data.adventures.awards.some(award => award.kind === 'goal' && award.goal === goal.id)
-    && goal.stages.every(stage => stageCleared(data, goal, stage))
-    && (goal.actions ?? []).every(action => adventureActionDone(data, action)) ? 'keep' : 'growth';
-}
-
-function stageCleared(data, goal, stage) {
-  const actionsDone = stage.actions.every(action => adventureActionDone(data, action));
-  return data.adventures.awards.some(award => award.goal === goal.id && award.kind === 'stage' &&
-    ((award.stage === stage.id && (award.imported || actionsDone))
-      || (stage.target !== null && award.target != null && award.target <= stage.target && actionsDone)));
-}
-
-function adventureActionEntry(data, action) {
-  return data.log.find(entry => entry.occurrence === `action:${action.id}`);
-}
-
-function adventureActionDone(data, action) {
-  return Boolean(adventureActionEntry(data, action));
-}
-
-function currentAdventureStage(data, goal) {
-  return goal.stages.find(stage => !stageCleared(data, goal, stage));
+  return prepareDiet(data, fresh, saved.dietVersion);
 }
 
 function adventureLogEntry(item, detail, day, now) {
@@ -154,43 +147,10 @@ function weightAverage(weights, day) {
   };
 }
 
-function addAdventureAward(data, goal, stage, day, now) {
-  const isStage = Boolean(stage);
-  const kind = isStage ? 'stage' : 'goal';
-  const id = isStage ? `stage-${goal.id}-${stage.id}` : `goal-${goal.id}`;
-  if (data.adventures.awards.some(award => award.id === id)) return;
-  const name = isStage ? stage.name : goal.name;
-  const award = { id, kind, goal: goal.id, stage: stage?.id ?? '', day, name };
-  if (isStage && stage.target !== null) {
-    award.target = stage.target;
-    award.average = Math.round(weightAverage(data.adventures.weights, day).value * 100) / 100;
-  }
-  data.adventures.awards.push(award);
-  if (goal.kind !== 'weight' || (isStage && stage.target === null)) {
-    const reward = { id, name: `${isStage ? '中目標' : '大目標'}クリア · ${name}`, stat: goal.stat, xp: isStage ? 25 : 60 };
-    data.log.push(adventureLogEntry(reward, { occurrence: `reward:${id}`, adventureKind: 'reward' }, day, now));
-  }
-}
-
-function finishAdventureStages(data, goal, day, now, confirmedStage = '') {
-  if (adventurePhase(data, goal) !== 'growth') return;
-  const average = goal.kind === 'weight' ? weightAverage(data.adventures.weights, day).value : null;
-  for (const stage of goal.stages) {
-    if (stageCleared(data, goal, stage)) continue;
-    const actionsDone = stage.actions.every(action => adventureActionDone(data, action));
-    const cleared = stage.target !== null ? average !== null && average <= stage.target && actionsDone
-      : stage.actions.length ? actionsDone : stage.id === confirmedStage;
-    if (cleared) addAdventureAward(data, goal, stage, day, now);
-  }
-  const direct = goal.actions ?? [];
-  if ((goal.stages.length || direct.length) && !currentAdventureStage(data, goal)
-      && direct.every(action => adventureActionDone(data, action))) addAdventureAward(data, goal, null, day, now);
-}
-
 function copyAdventureState(data) {
   return {
     ...data, log: [...data.log],
-    adventures: { ...data.adventures, awards: [...data.adventures.awards] },
+    adventures: { ...data.adventures, goals: data.adventures.goals.map(goal => ({ ...goal })), awards: [...data.adventures.awards] },
   };
 }
 
@@ -202,54 +162,43 @@ function routineOccurrence(id, repeat, day) {
   return `routine:${id}:${repeat}:${routinePeriod(repeat, day)}`;
 }
 
-function activeAdventureRoutines(data, goal) {
-  const phase = adventurePhase(data, goal);
-  return goal.routines.filter(routine => routine.phase === 'both' || routine.phase === phase);
-}
-
-function legacyRoutine(data, routine) {
-  return data.quests.find(quest => quest.id === routine.legacy && quest.type === 'side' && quest.repeat === routine.repeat);
-}
-
 function routineDetails(data, routine, day) {
-  const legacy = legacyRoutine(data, routine);
-  const sharedId = legacy?.id ?? (routine.rule === 'scale' ? 'daily-weighing' : routine.id);
+  const sharedId = routine.legacy || (routine.rule === 'scale' ? 'daily-weighing' : routine.id);
   const occurrence = routineOccurrence(sharedId, routine.repeat, day);
   const period = routinePeriod(routine.repeat, day);
-  const entry = data.log.find(entry => entry.occurrence === occurrence ||
-    ((entry.quest === sharedId || entry.quest === routine.id) && entry.day >= period && entry.day <= day));
-  return { occurrence, entry, legacy };
-}
-
-function recordedQuestEntry(data, quest, day = tokyoDay()) {
-  return data.log.find(entry => entry.quest === quest.id && (
-    quest.repeat === 'once' || (entry.day >= routinePeriod(quest.repeat, day) && entry.day <= day)
-  ));
-}
-
-function squatSetDetails(data, quest, day) {
-  if (quest.id !== 'bodyweight-squat' || quest.type !== 'side' || quest.repeat !== 'daily') return null;
-  const entries = data.log.filter(entry => entry.quest === quest.id && entry.day === day);
-  const last = entries.at(-1);
-  return { count: entries.length, last, expected: `${routineOccurrence(quest.id, 'daily', day)}:${last?.id ?? ''}` };
-}
-
-function trainingDays(data, day) {
-  const start = tokyoWeek(day);
-  return new Set(data.log.filter(entry => entry.day >= start && entry.day <= day &&
-    (entry.training || ['bodyweight-squat', 'gym-lift'].includes(entry.quest))).map(entry => entry.day)).size;
+  const entries = data.log.filter(entry => (entry.quest === sharedId || entry.quest === routine.id)
+    && entry.day >= period && entry.day <= day);
+  const entry = entries.at(-1);
+  if (!routine.setMode) return { occurrence, entry, sets: null };
+  // Keep earlier checks in history without converting them to a newly configured quantity.
+  const recorded = entries.filter(record => record.setSize != null || record.occurrence?.includes?.(':set:')
+    || (routine.legacy === 'bodyweight-squat' && record.setMode == null));
+  const last = recorded.at(-1);
+  const unit = routine.setUnit;
+  const quantity = recorded.reduce((total, record) => {
+    if (record.setUnit != null && record.setUnit !== unit) return null;
+    const size = Number.isSafeInteger(record.setSize) && record.setSize > 0 ? record.setSize
+      : record.quest === 'bodyweight-squat' && record.name === '自重スクワット10回' ? 10 : routine.setSize;
+    return total === null ? null : total + size;
+  }, 0);
+  const sets = {
+    count: recorded.length, last, xp: sum(recorded), unit, size: routine.setSize, quantity,
+    period: routine.repeat === 'weekly' ? '今週' : '今日',
+    expected: occurrence + ':set:' + (last?.id ?? ''),
+  };
+  return { occurrence, entry, sets };
 }
 
 function routineReady(data, routine, day) {
   if (routine.rule === 'scale') return Object.hasOwn(data.adventures.weights, day);
-  if (routine.rule === 'strength') return trainingDays(data, day) >= 3;
+  if (routine.weekly) return weeklyProgress(data, dietGoal(data), routine.weekly, day).met;
   if (routine.rule === 'average') return weightAverage(data.adventures.weights, day).value !== null;
   return true;
 }
 
 function completedDailyCount(data, day) {
   const oldDaily = new Set(data.quests.filter(q => q.type === 'side' && q.repeat === 'daily').map(q => q.id));
-  const completed = new Set(data.log.filter(entry => entry.day === day && entry.type !== 'main' &&
+  const completed = new Set(data.log.filter(entry => entry.day === day && entry.xp >= 0 && entry.type !== 'main' &&
     ((entry.period ?? (oldDaily.has(entry.quest) ? 'daily' : '')) === 'daily')).map(entry => entry.quest));
   return completed.size;
 }
@@ -263,46 +212,40 @@ function awardDailyBonus(data, day, now, fallbackStat) {
     { occurrence, adventureKind: 'reward', playerOnly: true }, day, now));
 }
 
-function completeAdventureItem(data, goalId, id, day, now, expected = '') {
-  const goal = data.adventures.goals.find(item => item.id === goalId);
-  if (!goal) return false;
-  const routine = activeAdventureRoutines(data, goal).find(item => item.id === id);
-  if (routine) {
-    const details = routineDetails(data, routine, day);
-    if (details.entry || (expected && expected !== details.occurrence) || !routineReady(data, routine, day)) return false;
-    const entry = adventureLogEntry(details.legacy ?? routine, {
-      quest: details.legacy?.id ?? routine.id, occurrence: details.occurrence,
-      adventureKind: 'routine', period: routine.repeat, goal: goal.id,
-      training: routine.rule === 'training',
-    }, day, now);
-    data.log.push(entry);
-    awardDailyBonus(data, day, now, entry.stat);
-    return true;
+function completeAdventureItem(data, goal, routine, day, now, expected = '') {
+  const details = routineDetails(data, routine, day);
+  const sets = details.sets;
+  if (routine.weekly) {
+    if (details.entry || expected !== 'claim:' + details.occurrence) return false;
+  } else if (sets ? expected !== sets.expected : details.entry || (expected && expected !== details.occurrence)) {
+    return false;
   }
-  if (adventurePhase(data, goal) !== 'growth') return false;
-  const stage = goal.stages.find(item => item.id === id || item.actions.some(action => action.id === id));
-  if (stage && stageCleared(data, goal, stage)) return false;
-  const action = (stage?.actions ?? goal.actions ?? []).find(item => item.id === id);
-  if (action && !adventureActionDone(data, action)) {
-    data.log.push(adventureLogEntry(action, {
-      occurrence: `action:${action.id}`, adventureKind: 'action', goal: goal.id, stage: stage?.id ?? '',
-    }, day, now));
-  } else if (!stage || stage.id !== id || stage.actions.length || stage.target !== null) return false;
-  finishAdventureStages(data, goal, day, now, id);
+  if (!routineReady(data, routine, day)) return false;
+  const entry = adventureLogEntry(routine, {
+    name: adventureTaskName(goal, routine),
+    quest: routine.legacy || routine.id, occurrence: details.occurrence,
+    adventureKind: 'routine', period: routine.repeat, goal: goal.id,
+    ...(routine.weekly ? { weeklyClaim: true } : {}), setMode: routine.setMode,
+  }, day, now);
+  if (sets) {
+    entry.occurrence += `:set:${entry.id}`;
+    entry.setSize = routine.setSize;
+    entry.setUnit = routine.setUnit;
+  }
+  data.log.push(entry);
+  if (entry.xp >= 0) awardDailyBonus(data, day, now, entry.stat);
   return true;
 }
 
 function saveAdventureWeight(data, value, day, now) {
   data.adventures = { ...data.adventures, weights: { ...data.adventures.weights, [day]: value } };
-  data.adventures.goals = data.adventures.goals.map(goal => {
-    if (!goal.weight || goal.weight.start !== null || value <= goal.weight.target) return goal;
-    const weight = { ...goal.weight, start: value };
-    const cleared = goal.stages.filter(stage => stageCleared(data, goal, stage)).map(stage => stage.id);
-    return { ...goal, weight, stages: makeWeightStages(weight, goal.stages, cleared) };
-  });
-  for (const goal of data.adventures.goals.filter(item => item.kind === 'weight')) {
-    const weighing = activeAdventureRoutines(data, goal).filter(routine => routine.rule === 'scale');
-    for (const routine of weighing) completeAdventureItem(data, goal.id, routine.id, day, now);
-    finishAdventureStages(data, goal, day, now);
+  const goal = dietGoal(data);
+  if (goal.weight.start === null && value > goal.weight.target) {
+    goal.weight = { ...goal.weight, start: value };
   }
+  for (const routine of goal.routines.filter(item => item.rule === 'scale')) {
+    const { entry, sets } = routineDetails(data, routine, day);
+    if (!entry) completeAdventureItem(data, goal, routine, day, now, sets?.expected);
+  }
+  reconcileWeight(data, goal, day);
 }

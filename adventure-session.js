@@ -33,7 +33,7 @@ function setAdventureTitle(id) {
 
 function adventureAwardsHtml() {
   const titles = adventureTitles(state);
-  const awards = [...state.adventures.awards].reverse();
+  const awards = state.adventures.awards.filter(a => a.goal === dietGoal(state).id && (a.target != null || a.kind === 'goal')).reverse();
   return `<div class="section"><h2>称号</h2></div>
     <section class="panel">
       <div class="field"><label for="adventure-title">装備する称号</label>
@@ -44,36 +44,39 @@ function adventureAwardsHtml() {
         </select>
       </div>
     </section>
-    <div class="section"><h2>大目標・中目標の実績</h2></div>
+    <div class="section"><h2>体重目標の実績</h2></div>
     <section class="panel">${awards.length ? awards.map(award => `<div class="adventure-row">
-      <div class="grow"><h3>${E(award.name)}</h3><p class="muted">${E(award.day)} · ${award.kind === 'goal' ? '大目標' : '中目標'}</p></div>
+      <div class="grow"><h3>${E(award.name)}</h3><p class="muted">${E(award.day)} · ${award.kind === 'goal' ? '長期目標' : '短期目標'}</p></div>
       <span class="tag gold">クリア</span></div>`).join('') : '<p class="muted">クリアした目標と日付が残ります。</p>'}</section>`;
 }
 
-function questReceipt(previous, next, label, statId, backTo = '') {
+function questReceipt(previous, next, label, statId, quick = false) {
   if (!save(next)) return;
   const oldLevel = lv(sum(previous.log), 200);
   const newLevel = lv(sum(next.log), 200);
   const xp = sum(next.log) - sum(previous.log);
   const oldStat = lv(sum(previous.log.filter(entry => !entry.playerOnly && entry.stat === statId)));
   const newStat = lv(sum(next.log.filter(entry => !entry.playerOnly && entry.stat === statId)));
-  const awards = next.adventures.awards.slice(previous.adventures.awards.length);
+  const awards = next.adventures.awards.filter(a => !previous.adventures.awards.some(old => old.id === a.id));
   const bonus = next.log.slice(previous.log.length).some(entry => entry.occurrence?.startsWith?.('bonus:'));
   const hasResult = xp > 0 || awards.length;
   state = next;
   closeSheet();
   render();
+  if (xp < 0) {
+    if (state.settings.effect !== 'off') toast(label + ' · ' + signedXp(xp), false);
+    return;
+  }
   if (!hasResult) {
-    if (backTo && page !== 'goal') openAdventureDetail(backTo);
     toast(label);
     return;
   }
   play();
   const nextLevel = newLevel > oldLevel || newStat > oldStat;
-  const clear = awards.some(award => award.kind === 'goal') ? '大目標クリア · 維持フェーズへ'
-    : awards.length ? (awards.some(award => award.target != null) ? '短期目標クリア' : '中目標クリア') : nextLevel ? 'LEVEL UP!' : 'QUEST CLEAR!';
+  const clear = awards.some(award => award.kind === 'goal') ? '長期目標クリア'
+    : awards.length ? '短期目標クリア' : nextLevel ? 'LEVEL UP!' : 'QUEST CLEAR!';
   if (state.settings.effect === 'off') return;
-  if (state.settings.effect === 'simple') {
+  if (quick || state.settings.effect === 'simple') {
     toast(`${label}${xp ? ` · +${xp} XP` : ''}${awards.length || nextLevel ? ` · ${clear}` : ''}`);
     return;
   }
@@ -89,50 +92,29 @@ function questReceipt(previous, next, label, statId, backTo = '') {
   </div>`);
 }
 
-function completeLegacyQuest(id, expected = '') {
-  questTransaction(() => {
-    const item = state.quests.find(quest => quest.id === id);
-    const day = date();
-    if (!item || (item.type === 'main' && main()?.id !== id)) return;
-    const sets = squatSetDetails(state, item, day);
-    const addSet = sets && expected === sets.expected;
-    const occurrence = item.repeat === 'once' ? `legacy:${id}:once` : routineOccurrence(id, item.repeat, day);
-    if (!addSet && (done(item) || (expected && expected !== occurrence))) { render(); return; }
-    const next = copyAdventureState(state);
-    const now = Date.now();
-    const entry = adventureLogEntry(item, {
-      quest: item.id, type: item.type, occurrence, period: item.repeat,
-    }, day, now);
-    if (addSet) entry.occurrence = `${occurrence}:set:${entry.id}`;
-    next.log.push(entry);
-    if (item.type === 'side') awardDailyBonus(next, day, now, item.stat);
-    questReceipt(state, next, addSet ? `${item.name} · 今日 ${sets.count + 1}セット` : item.name, item.stat);
-  });
-}
-
 function completeCampaignQuest(button) {
   questTransaction(() => {
-    const goal = findAdventure(button.dataset.goal);
-    if (!goal) return;
-    const item = goal.routines.find(item => item.id === button.dataset.id)
-      ?? goal.actions.find(item => item.id === button.dataset.id)
-      ?? goal.stages.flatMap(stage => stage.actions).find(item => item.id === button.dataset.id);
+    const goal = dietGoal(state);
+    const item = goal.routines.find(item => item.id === button.dataset.id);
     const next = copyAdventureState(state);
-    if (!completeAdventureItem(next, goal.id, button.dataset.id, date(), Date.now(), button.dataset.occurrence)) return;
-    questReceipt(state, next, item ? adventureTaskName(goal, item) : '中目標を達成', item?.stat ?? goal.stat);
+    if (!item || !completeAdventureItem(next, goal, item, date(), Date.now(), button.dataset.occurrence)) return;
+    const sets = routineDetails(next, item, date()).sets;
+    const label = adventureTaskName(goal, item) + (sets ? ' · ' + sets.count + 'セット目' : '');
+    questReceipt(state, next, label, item.stat, Boolean(sets));
   });
 }
 
 function recordCampaignWeight(form) {
   const weight = storedWeight(Number(new FormData(form).get('weight')));
   if (weight === null) return;
-  const goalId = form.dataset.goal;
   questTransaction(() => {
-    const goal = findAdventure(goalId);
-    if (!goal || goal.kind !== 'weight') return;
     const next = copyAdventureState(state);
+    const goal = dietGoal(next);
     saveAdventureWeight(next, weight, date(), Date.now());
-    questReceipt(state, next, '体重を記録しました', goal.stat, goalId);
+    const progress = weightProgress(next, goal);
+    const label = weightLabel(weight) + ' を記録しました' +
+      (progress.next == null ? '' : ' · 次の短期目標 ' + weightLabel(progress.next));
+    questReceipt(state, next, label, goal.routines.find(item => item.rule === 'scale')?.stat ?? goal.stat);
   });
 }
 
@@ -146,23 +128,7 @@ function undoQuestCompletion(data, id) {
   if (!entry || !canUndoQuestEntry(entry)) return false;
   const bonus = `bonus:${entry.day}`;
   const hadDailyBonus = data.log.some(item => item.occurrence === bonus) && completedDailyCount(data, entry.day) >= 3;
-  const laterRewards = new Set(data.log.slice(entryIndex + 1).filter(item => item.adventureKind === 'reward').map(item => item.occurrence));
   data.log = data.log.filter(item => item !== entry);
-
-  if (entry.adventureKind === 'action') {
-    const goal = data.adventures.goals.find(item => item.id === entry.goal);
-    const stage = goal?.stages.find(item => item.id === entry.stage);
-    const actions = stage?.actions ?? (entry.stage ? [] : goal?.actions ?? []);
-    if (actions.some(action => entry.occurrence === `action:${action.id}` && !adventureActionDone(data, action))) {
-      const revoked = data.adventures.awards.filter(award => award.goal === goal.id && !award.imported && laterRewards.has(`reward:${award.id}`) && (
-        (award.kind === 'stage' && award.stage === stage?.id && stage.target === null)
-        || (award.kind === 'goal' && goal.kind !== 'weight')
-      ));
-      data.adventures.awards = data.adventures.awards.filter(award => !revoked.includes(award));
-      const rewards = new Set(revoked.map(award => `reward:${award.id}`));
-      data.log = data.log.filter(item => !rewards.has(item.occurrence));
-    }
-  }
   if (hadDailyBonus && completedDailyCount(data, entry.day) < 3) {
     data.log = data.log.filter(item => item.occurrence !== bonus);
   }
@@ -170,18 +136,13 @@ function undoQuestCompletion(data, id) {
 }
 
 function undoQuestEntry(id, fromHistory = false) {
-  if (fromHistory && !confirm('この達成記録と獲得経験値を取り消しますか？')) return;
+  if (fromHistory && !confirm('この記録を取り消し、XPを元に戻しますか？')) return;
   questTransaction(() => {
     const next = copyAdventureState(state);
     if (!undoQuestCompletion(next, id) || !save(next)) return;
+    const delta = sum(next.log) - sum(state.log);
     state = next;
     render();
-    toast('達成を取り消しました');
+    toast('記録を取り消しました' + (delta ? ' · ' + signedXp(delta) : ''));
   });
-}
-
-function addCampaignTemplate(id) {
-  if (!['cleaning', 'weight'].includes(id)) return;
-  const result = createAdventureTemplate(state, id);
-  saveAdventureDefinition(result.goal, result.stats, false);
 }

@@ -5,88 +5,46 @@ function hierarchyMeter(value, theme, label) {
     aria-valuenow="${value}" aria-valuemax="100"><i style="width:${value}%"></i></div>`;
 }
 
-function hierarchyLabels(values) {
-  return `<dl class="hierarchy-labels">${['長期','中期','短期'].map((label, index) =>
-    `<dt>${label}</dt><dd>${E(values[index] || '未設定')}</dd>`).join('')}</dl>`;
-}
-
-function hierarchyRatio(count, total) {
-  return total ? Math.round(100 * count / total) : 0;
-}
-
-function hierarchyGoalProgress(goal) {
-  const stageDone = goal.stages.filter(stage => stageCleared(state, goal, stage)).length;
-  const direct = goal.actions ?? [];
-  const done = stageDone + direct.filter(item => adventureActionDone(state, item)).length;
-  return {
-    stageDone, done, total: goal.stages.length + direct.length,
-    percent: hierarchyRatio(done, goal.stages.length + direct.length),
-  };
-}
-
 function weightLabel(weight) { return `${weight.toFixed(1)} kg`; }
 
-function hierarchyWeightInfo(goal) {
-  const average = weightAverage(state.adventures.weights, date());
-  const latest = Object.entries(state.adventures.weights).filter(([day]) => day <= date())
-    .sort(([dayA], [dayB]) => dayB.localeCompare(dayA))[0]?.[1] ?? state.mainGoals.weight.current;
-  const next = goal.stages.find(stage => stage.target !== null && !stageCleared(state, goal, stage))?.target ?? null;
-  const mid = nextMiddleWeight(state, goal);
-  const cleared = goal.stages.filter(stage => stage.target !== null && stageCleared(state, goal, stage)).length;
-  const total = goal.stages.filter(stage => stage.target !== null).length;
-  const current = average.value ?? latest;
-  const percent = goal.weight.start !== null && current !== null
-    ? Math.max(0, Math.min(100, Math.round(100 * (goal.weight.start - current) / (goal.weight.start - goal.weight.target))))
-    : hierarchyRatio(cleared, total);
-  return {
-    average, latest, next, mid, cleared, total, percent,
-    labels: [`${weightLabel(goal.weight.target)}に到達する`, mid === null ? '達成済み' : `${weightLabel(mid)}に到達する`,
-      next === null ? '健康的な体重を維持する' : `${weightLabel(next)}に到達する`],
-  };
-}
-
-function hierarchyGoalCard(goal) {
-  const weight = goal.kind === 'weight';
-  const cleaning = goal.template === 'cleaning';
-  const phase = adventurePhase(state, goal);
-  const theme = weight ? 'hierarchy-pink' : 'hierarchy-green';
-  const progress = hierarchyGoalProgress(goal);
-  const stage = currentAdventureStage(state, goal);
-  const short = (stage?.checkpoints ?? []).find(item => !item.done)?.name ??
-    (goal.checkpoints ?? []).find(item => !item.done)?.name ??
-    (stage?.actions ?? goal.actions ?? []).find(item => !adventureActionDone(state, item))?.name;
-  const info = weight ? hierarchyWeightInfo(goal) : null;
-  const measure = weight ? info.average.value ?? info.latest : null;
-  const unitCount = cleaning && !goal.actions.length
-    ? `${progress.stageDone} / ${goal.stages.length} 部屋`
-    : `${progress.done} / ${progress.total} 達成`;
-  const stateLabel = phase === 'keep' ? '維持フェーズ' : weight
-    ? info.average.value === null ? '最新の体重' : '7日平均' : '攻略フェーズ';
-  const long = goal.long || (cleaning ? 'きれいな住環境を維持する' : goal.name);
-  const labels = weight ? info.labels : [long,
-    cleaning ? `全${goal.stages.length}部屋の掃除を完了する` : stage?.name || (phase === 'keep' ? '達成済み' : '中目標を設定'),
-    phase === 'keep' ? '維持ルーティンを続ける' : cleaning ? stage?.name ?? short : short ?? stage?.name];
-  if (weight && goal.long) labels[0] = goal.long;
-  const final = weight ? `目標 ${weightLabel(goal.weight.target)}` : cleaning ? '全部屋をきれいにする' : goal.name;
-  return `<button class="hierarchy-card hierarchy-goal" type="button" data-action="adventure-open" data-goal="${E(goal.id)}">
-    <span class="row between"><strong class="${theme}">${I(weight ? 'heart' : cleaning ? 'home' : 'quest')} ${E(goal.name)}</strong><span aria-hidden="true">›</span></span>
-    <span class="hierarchy-metric">${weight ? measure === null ? '未記録' : weightLabel(measure) : unitCount}</span>
-    <span class="muted">${E(final)} · ${E(stateLabel)}</span>
-    ${hierarchyMeter(info?.percent ?? progress.percent, theme, '目標達成率')}
-    ${hierarchyLabels(labels)}
-  </button>`;
+function weightCard(goal) {
+  const reading = latestReading(state);
+  const { next, mid, complete } = weightProgress(state, goal);
+  const { start, target, step, middle } = goal.weight;
+  const percent = reading && start !== null
+    ? Math.max(0, Math.min(100, Math.round(100 * (start - reading.value) / (start - target)))) : 0;
+  const nextText = complete ? '達成済み' : next === null ? '初回記録後に設定' : weightLabel(next);
+  const distance = reading && next !== null ? reading.value - next : null;
+  const note = distance === null ? '' : distance > 0 ? 'あと ' + weightLabel(distance)
+    : next === target ? '' : weightLabel(next) + '未満で更新';
+  return `<section class="hierarchy-card diet-card" aria-label="ダイエット">
+    <div class="row between">
+      <div><div class="muted">現在の体重${reading?.day ? ' · ' + (reading.day === date() ? '今日' : E(reading.day.slice(5).replace('-', '/'))) : ''}</div>
+        <strong class="current-weight">${reading ? reading.value.toFixed(1) + ' <small>kg</small>' : '未記録'}</strong>
+      </div>
+      <button class="btn primary" data-action="adventure-weigh">${I('plus')} 体重を記録</button>
+    </div>
+    ${hierarchyMeter(percent, 'hierarchy-pink', '長期目標までの進捗')}
+    <dl class="diet-goals">
+      <dt>短期目標</dt><dd class="hierarchy-pink"><strong>${nextText}</strong><small>${note}</small></dd>
+      <dt>中期目標</dt><dd>${mid != null ? weightLabel(mid) : middle.length ? '達成済み' : '未設定'}</dd>
+      <dt>長期目標</dt><dd>${weightLabel(target)}${complete ? '<small class="hierarchy-green">達成済み</small>' : ''}</dd>
+    </dl>
+    <div class="row between goal-footer"><span class="muted">短期目標は${weightLabel(step)}刻み</span>
+      <button class="edit-goals" data-action="adventure-goal-edit">${I('edit')} 目標の設定</button></div>
+  </section>`;
 }
 
 function adventureHome() {
+  const goal = dietGoal(state);
   const xp = total();
-  const goals = [...state.adventures.goals].sort((a,b) => Number(b.kind === 'weight') - Number(a.kind === 'weight'));
-  return `<section class="hierarchy-card hierarchy-player" aria-label="プレイヤー">
-    <div class="row between"><strong>Lv. ${lv(xp,200)}</strong><span class="gold">${xp % 200} / 200 XP</span></div>
-    ${hierarchyMeter(xp % 200 / 2, '', 'レベル進捗')}
-    <span class="sr">累積 ${xp} XP</span>
-    ${adventureTitles(state).filter(([id, , available]) => available && state.adventures.title === id).map(([, name]) => `<span class="gold">${E(name)}</span>`).join('')}
-  </section>
-  <div class="hierarchy-section row between"><h2>進行中の目標</h2></div>
-  ${goals.map(hierarchyGoalCard).join('')}
-  <button class="btn wide" data-action="adventure-add">新しい目標を追加</button>`;
+  const title = adventureTitles(state).find(([id, , available]) => available && state.adventures.title === id);
+  return `${weightCard(goal)}
+    <section class="level-strip" aria-label="プレイヤー">
+      <strong class="gold">Lv. ${lv(xp, 200)}</strong>
+      ${hierarchyMeter(Math.max(0, xp % 200) / 2, '', 'レベル進捗')}
+      <span class="${xp < 0 ? 'xp-loss' : ''}">${xp < 0 ? '累計 ' + signedXp(xp) : xp % 200 + ' / 200 XP'}</span>
+    </section>
+    ${title ? `<span class="gold">${E(title[1])}</span>` : ''}
+    ${dietTasks(goal)}`;
 }
